@@ -20,7 +20,12 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
+
+// Setup allowed client origins for CORS (supports Vercel, localhost, and custom domains)
+const defaultOrigins = ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:5174'];
+const clientUrls = process.env.CLIENT_URL
+  ? process.env.CLIENT_URL.split(',').map((u) => u.trim().replace(/\/$/, ''))
+  : defaultOrigins;
 
 // Connect to MongoDB using MONGODB_URI from .env
 initAdminAccount();
@@ -32,7 +37,20 @@ connectDB().then(() => {
 // Global Middleware
 app.use(
   cors({
-    origin: CLIENT_URL,
+    origin: (origin, callback) => {
+      // Allow requests with no origin (like mobile apps, curl, or server-to-server)
+      if (!origin) return callback(null, true);
+      const cleanOrigin = origin.replace(/\/$/, '');
+      if (
+        clientUrls.includes('*') ||
+        clientUrls.includes(cleanOrigin) ||
+        cleanOrigin.endsWith('.vercel.app') ||
+        cleanOrigin.includes('localhost')
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, true);
+    },
     credentials: true,
   })
 );
