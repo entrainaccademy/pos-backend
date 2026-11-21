@@ -55,6 +55,45 @@ mongoose.connection.on('connected', () => {
   initAdminAccount();
 });
 
+// POST /api/auth/pin-login - Quick counter manager unlock with 4-digit PIN
+router.post('/pin-login', async (req, res, next) => {
+  try {
+    const { pin } = req.body;
+    const defaultPin = process.env.MANAGER_PIN || '1234';
+
+    if (!pin || String(pin).trim() !== String(defaultPin).trim()) {
+      return res.status(401).json({
+        success: false,
+        error: 'Invalid 4-digit Manager PIN. Default PIN is 1234.',
+      });
+    }
+
+    const jwtSecret = process.env.JWT_SECRET || 'laban_pos_fallback_jwt_secret';
+    const token = jwt.sign(
+      {
+        id: 'manager_counter',
+        email: 'counter@thelabanwala.pos',
+        role: 'admin',
+      },
+      jwtSecret,
+      { expiresIn: '24h' }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'Manager PIN verified successfully',
+      token,
+      admin: {
+        email: 'counter@thelabanwala.pos',
+        role: 'admin',
+        name: 'Counter Manager',
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // POST /api/auth/login
 router.post('/login', async (req, res, next) => {
   try {

@@ -60,6 +60,24 @@ async function runTests() {
     });
     assert(meRes.status === 200, 'Session verified via /api/auth/me');
 
+    // 2.1 Test Counter Manager 4-Digit PIN Login (POST /api/auth/pin-login)
+    console.log('\n[2.1] Checking Counter Manager PIN Login (POST /api/auth/pin-login)...');
+    const wrongPinRes = await fetch(`${BASE_URL}/auth/pin-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '9999' }),
+    });
+    assert(wrongPinRes.status === 401, 'Invalid PIN rejected with HTTP 401');
+
+    const validPinRes = await fetch(`${BASE_URL}/auth/pin-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '1234' }),
+    });
+    assert(validPinRes.status === 200, 'Valid PIN (1234) verified with HTTP 200');
+    const pinData = await validPinRes.json();
+    assert(!!pinData.token, 'Received valid JWT token for counter manager');
+
     // 3. Admin Product Creation & Authorization Protection
     console.log('\n[3] Checking Protected Product Creation (POST /api/products)...');
     const newProductPayload = {
