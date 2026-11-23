@@ -236,7 +236,7 @@ router.put('/:id', verifyAdmin, async (req, res, next) => {
       });
     }
 
-    if (mongoose.connection.readyState === 1) {
+    if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
       const updatedProduct = await Product.findByIdAndUpdate(
         id,
         {
@@ -251,23 +251,18 @@ router.put('/:id', verifyAdmin, async (req, res, next) => {
         { new: true, runValidators: true }
       );
 
-      if (!updatedProduct) {
-        return res.status(404).json({
-          success: false,
-          error: `Product with ID "${id}" was not found.`,
+      if (updatedProduct) {
+        return res.status(200).json({
+          success: true,
+          source: 'mongodb',
+          message: 'Product updated successfully',
+          data: updatedProduct,
         });
       }
-
-      return res.status(200).json({
-        success: true,
-        source: 'mongodb',
-        message: 'Product updated successfully',
-        data: updatedProduct,
-      });
     }
 
-    // In-memory update
-    const productIndex = memoryProducts.findIndex((p) => p._id === id);
+    // In-memory update or fallback
+    const productIndex = memoryProducts.findIndex((p) => p._id === id || p.id === id);
     if (productIndex === -1) {
       return res.status(404).json({
         success: false,
@@ -303,27 +298,22 @@ router.patch('/:id/toggle-availability', verifyAdmin, async (req, res, next) => 
   try {
     const { id } = req.params;
 
-    if (mongoose.connection.readyState === 1) {
+    if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
       const product = await Product.findById(id);
-      if (!product) {
-        return res.status(404).json({
-          success: false,
-          error: `Product with ID "${id}" was not found.`,
+      if (product) {
+        product.isAvailable = !product.isAvailable;
+        await product.save();
+
+        return res.status(200).json({
+          success: true,
+          source: 'mongodb',
+          message: `Product is now ${product.isAvailable ? 'available' : 'unavailable'}`,
+          data: product,
         });
       }
-
-      product.isAvailable = !product.isAvailable;
-      await product.save();
-
-      return res.status(200).json({
-        success: true,
-        source: 'mongodb',
-        message: `Product is now ${product.isAvailable ? 'available' : 'unavailable'}`,
-        data: product,
-      });
     }
 
-    const product = memoryProducts.find((p) => p._id === id);
+    const product = memoryProducts.find((p) => p._id === id || p.id === id);
     if (!product) {
       return res.status(404).json({
         success: false,
