@@ -179,7 +179,7 @@ router.post('/', async (req, res, next) => {
 router.get('/', async (req, res, next) => {
   try {
     const { date, startDate, endDate, status, serviceType, search } = req.query;
-    const limit = Math.min(Number(req.query.limit) || 100, 200);
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
 
     if (mongoose.connection.readyState === 1) {
       const query = {};
