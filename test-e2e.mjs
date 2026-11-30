@@ -272,6 +272,399 @@ async function runTests() {
       'All returned orders have serviceType "Takeaway"'
     );
 
+    // 12. Settings API (GET /api/settings, PUT /api/settings)
+    console.log('\n[12] Checking Store Settings API...');
+    const getSettingsRes = await fetch(`${BASE_URL}/settings`);
+    assert(getSettingsRes.status === 200, 'GET /api/settings returns HTTP 200');
+    const settingsData = await getSettingsRes.json();
+    assert(!!settingsData.data.businessName, `Settings has businessName: "${settingsData.data.businessName}"`);
+
+    // Unauthorized update rejected 401
+    const unauthSetting = await fetch(`${BASE_URL}/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ businessName: 'Hacked Store' }),
+    });
+    assert(unauthSetting.status === 401, 'Unauthorized settings update rejected with HTTP 401');
+
+    // Authorized update
+    const updateSettingRes = await fetch(`${BASE_URL}/settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        businessName: 'NexPOS Artisan Desserts',
+        gstEnabled: true,
+        gstRate: 5,
+        taxPricingType: 'exclusive',
+        paperSize: '80mm',
+        receiptFooter: 'Best Laban & Waffles in Town! Visit Again.',
+      }),
+    });
+    assert(updateSettingRes.status === 200, 'Authorized settings update returned HTTP 200');
+    const updatedSettings = await updateSettingRes.json();
+    assert(
+      updatedSettings.data.businessName === 'NexPOS Artisan Desserts',
+      'Settings saved updated business name'
+    );
+
+    // 13. Inventory Summary API (GET /api/products/inventory)
+    console.log('\n[13] Checking GET /api/products/inventory...');
+    const inventoryRes = await fetch(`${BASE_URL}/products/inventory`);
+    assert(inventoryRes.status === 200, 'GET /api/products/inventory returns HTTP 200');
+    const inventoryData = await inventoryRes.json();
+    assert(inventoryData.data.length > 0, `Inventory returned ${inventoryData.data.length} items`);
+    assert(inventoryData.summary.totalStockUnits > 0, `Total stock units counted: ${inventoryData.summary.totalStockUnits}`);
+
+    // 14. Stock Adjustment (POST /api/products/:id/adjust-stock)
+    console.log('\n[14] Checking Stock Adjustment Flow...');
+    const targetProduct = inventoryData.data[0];
+    const initialStock = Number(targetProduct.stockQuantity ?? 50);
+
+    // Adjust: Add stock
+    const adjustRes = await fetch(`${BASE_URL}/products/${targetProduct.id || targetProduct._id}/adjust-stock`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        adjustmentType: 'added',
+        quantity: 15,
+        reason: 'Morning delivery batch',
+        staff: 'Test Admin',
+      }),
+    });
+    assert(adjustRes.status === 200, 'Stock addition returned HTTP 200');
+    const adjustedData = await adjustRes.json();
+    assert(
+      adjustedData.data.stockQuantity === initialStock + 15,
+      `Stock increased correctly: ${initialStock} -> ${adjustedData.data.stockQuantity}`
+    );
+    assert(
+      adjustedData.data.stockHistory.some((h) => h.type === 'added' && h.reason === 'Morning delivery batch'),
+      'Stock movement history log recorded addition'
+    );
+
+    // 15. Stock Deduction on Order Creation & Snapshot Billing Preservation
+    console.log('\n[15] Checking POS Order Stock Deduction & Billing Snapshot...');
+    const stockBeforeOrder = adjustedData.data.stockQuantity;
+    const orderStockRes = await fetch(`${BASE_URL}/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        serviceType: 'Takeaway',
+        paymentMethod: 'UPI',
+        items: [
+          {
+            name: targetProduct.name,
+            price: targetProduct.price,
+            quantity: 2,
+          },
+        ],
+        subtotal: targetProduct.price * 2,
+        total: targetProduct.price * 2 + 10,
+      }),
+    });
+    assert(orderStockRes.status === 201, 'Order created successfully (HTTP 201)');
+    const orderStockData = await orderStockRes.json();
+    assert(orderStockData.data.stockDeducted === true, 'Order marked as stockDeducted: true');
+    assert(
+      orderStockData.data.billingDetails?.businessName === 'NexPOS Artisan Desserts',
+      `Order captured current snapshot business name: "${orderStockData.data.billingDetails?.businessName}"`
+    );
+
+    // Verify product stock was decremented by 2
+    const verifyProdRes = await fetch(`${BASE_URL}/products`);
+    const allProds = await verifyProdRes.json();
+    const checkedProd = allProds.data.find(
+      (p) => (p._id || p.id) === (targetProduct.id || targetProduct._id)
+    );
+    assert(
+      checkedProd.stockQuantity === stockBeforeOrder - 2,
+      `Product stock deducted by 2: ${stockBeforeOrder} -> ${checkedProd.stockQuantity}`
+    );
+    assert(
+      checkedProd.stockHistory.some((h) => h.type === 'sold'),
+      'Stock history logged sale deduction'
+    );
+
+    // 16. Manager Authentication & Role Verification
+    console.log('\n[16] Checking Dedicated Manager Login (POST /api/auth/login)...');
+    const mgrLoginRes = await fetch(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'manager@nexpos.com', password: 'Manager@2026' }),
+    });
+    assert(mgrLoginRes.status === 200, 'Manager logged in successfully (manager@nexpos.com)');
+    const mgrData = await mgrLoginRes.json();
+    assert(mgrData.role === 'manager', 'Returned user role is "manager"');
+    assert(!!mgrData.token, 'Received valid Manager JWT token');
+    const managerToken = mgrData.token;
+
+    // 17. Manager Dashboard Stats API
+    console.log('\n[17] Checking GET /api/manager/stats...');
+    const statsRes = await fetch(`${BASE_URL}/manager/stats`, {
+      headers: { Authorization: `Bearer ${managerToken}` },
+    });
+    assert(statsRes.status === 200, 'Manager stats endpoint returns HTTP 200');
+    const mgrStatsData = await statsRes.json();
+    assert(mgrStatsData.data && mgrStatsData.data.kpis, 'Stats returns KPI metrics');
+    assert(typeof mgrStatsData.data.kpis.todaySales === 'number', 'KPIs includes todaySales');
+    assert(Array.isArray(mgrStatsData.data.charts.weeklySales), 'Charts includes weeklySales array');
+
+    // 18. Manager Complete Sales Reports
+    console.log('\n[18] Checking GET /api/manager/reports...');
+    const repRes = await fetch(`${BASE_URL}/manager/reports?type=daily_sales`, {
+      headers: { Authorization: `Bearer ${managerToken}` },
+    });
+    assert(repRes.status === 200, 'Manager reports endpoint returns HTTP 200');
+    const repData = await repRes.json();
+    assert(repData.summary && typeof repData.summary.grossSales === 'number', 'Report summary has gross sales');
+    assert(Array.isArray(repData.rows), 'Report has rows array');
+
+    // 19. Staff Management APIs
+    console.log('\n[19] Checking Staff Management APIs (GET/POST /api/manager/staff)...');
+    const staffListRes = await fetch(`${BASE_URL}/manager/staff`, {
+      headers: { Authorization: `Bearer ${managerToken}` },
+    });
+    assert(staffListRes.status === 200, 'GET /api/manager/staff returns HTTP 200');
+    const staffList = await staffListRes.json();
+    assert(Array.isArray(staffList.data), 'Staff list returned array');
+
+    const newStaffRes = await fetch(`${BASE_URL}/manager/staff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${managerToken}` },
+      body: JSON.stringify({
+        name: 'Karan Mehra',
+        role: 'Supervisor',
+        phone: '+91 91234 56789',
+        salary: 28000,
+        assignedShift: 'Full Day',
+      }),
+    });
+    assert(newStaffRes.status === 201, 'POST /api/manager/staff creates new staff (HTTP 201)');
+    const createdStaff = await newStaffRes.json();
+    assert(createdStaff.data.staffId && createdStaff.data.name === 'Karan Mehra', 'Created staff details match');
+
+    // 20. Expense Management APIs
+    console.log('\n[20] Checking Expense Management APIs (GET/POST /api/manager/expenses)...');
+    const newExpRes = await fetch(`${BASE_URL}/manager/expenses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${managerToken}` },
+      body: JSON.stringify({
+        title: 'Fresh Laban Milk Gallons',
+        category: 'Raw Materials',
+        amount: 1800,
+        paymentMethod: 'UPI',
+        notes: 'Cold storage refill',
+      }),
+    });
+    assert(newExpRes.status === 201, 'POST /api/manager/expenses records expense (HTTP 201)');
+
+    const expListRes = await fetch(`${BASE_URL}/manager/expenses`, {
+      headers: { Authorization: `Bearer ${managerToken}` },
+    });
+    assert(expListRes.status === 200, 'GET /api/manager/expenses returns HTTP 200');
+
+    // 21. Shift & Cash Management
+    console.log('\n[21] Checking Shift & Cash Management APIs (GET /api/manager/shifts/current)...');
+    const shiftRes = await fetch(`${BASE_URL}/manager/shifts/current`, {
+      headers: { Authorization: `Bearer ${managerToken}` },
+    });
+    assert(shiftRes.status === 200, 'GET /api/manager/shifts/current returns HTTP 200');
+
+    // 22. Cashier Login & Token Validation
+    console.log('\n[22] Checking Cashier Login & Token Validation (POST /api/auth/login)...');
+    const cashierLoginRes = await fetch(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'cashier@nexpos.com', password: 'Cashier@2026' }),
+    });
+    assert(cashierLoginRes.status === 200, 'Cashier logged in successfully (cashier@nexpos.com)');
+    const cashierData = await cashierLoginRes.json();
+    assert(cashierData.role === 'cashier', 'Returned user role is "cashier"');
+    assert(!!cashierData.token, 'Received valid Cashier JWT token');
+    const cashierToken = cashierData.token;
+
+    // 23. Cashier Role Access Control & Restrictions
+    console.log('\n[23] Checking Cashier Access Restrictions (Forbidden Endpoints)...');
+    // Cashier cannot update store settings
+    const cashierSettingsRes = await fetch(`${BASE_URL}/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cashierToken}` },
+      body: JSON.stringify({ businessName: 'Hacked Store Name' }),
+    });
+    assert(cashierSettingsRes.status === 403, 'Cashier cannot update settings (HTTP 403 Forbidden)');
+
+    // Cashier cannot access user management
+    const cashierUsersRes = await fetch(`${BASE_URL}/users`, {
+      headers: { Authorization: `Bearer ${cashierToken}` },
+    });
+    assert(cashierUsersRes.status === 403, 'Cashier cannot view users (HTTP 403 Forbidden)');
+
+    // Cashier cannot create users
+    const cashierCreateUserRes = await fetch(`${BASE_URL}/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cashierToken}` },
+      body: JSON.stringify({ name: 'Illegal User', email: 'illegal@nexpos.com', password: 'Password123' }),
+    });
+    assert(cashierCreateUserRes.status === 403, 'Cashier cannot create users (HTTP 403 Forbidden)');
+
+    // Cashier cannot access manager stats
+    const cashierStatsRes = await fetch(`${BASE_URL}/manager/stats`, {
+      headers: { Authorization: `Bearer ${cashierToken}` },
+    });
+    assert(cashierStatsRes.status === 403, 'Cashier cannot access manager stats (HTTP 403 Forbidden)');
+
+    // 24. Admin User Management CRUD & Hierarchy Safeguards
+    console.log('\n[24] Checking Admin User Management CRUD & Hierarchy Safeguards...');
+    // Create new cashier user as admin
+    const testStaffEmail = `teststaff_${Date.now()}@nexpos.com`;
+    const createStaffRes = await fetch(`${BASE_URL}/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Test Staff A',
+        email: testStaffEmail,
+        password: 'StaffPass@2026',
+        role: 'cashier',
+        phone: '+91 99887 76655',
+        branch: 'Main Branch - Indiranagar',
+      }),
+    });
+    assert(createStaffRes.status === 201, 'Admin can create new user account (HTTP 201 Created)');
+    const createdStaffData = await createStaffRes.json();
+    const createdStaffId = createdStaffData.data._id;
+    assert(!!createdStaffId, 'Created user has valid ID');
+
+    // Hierarchy safeguard: Manager cannot create admin account
+    const mgrCreateAdminRes = await fetch(`${BASE_URL}/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${managerToken}` },
+      body: JSON.stringify({
+        name: 'Rogue Admin',
+        email: 'rogue@nexpos.com',
+        password: 'RoguePass@2026',
+        role: 'admin',
+      }),
+    });
+    assert(mgrCreateAdminRes.status === 403, 'Manager cannot create Admin account (HTTP 403 Forbidden)');
+
+    // Admin updates user details
+    const updateUserRes = await fetch(`${BASE_URL}/users/${createdStaffId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Test Staff A Updated',
+        phone: '+91 99887 76655',
+        jobRole: 'Senior Cashier',
+      }),
+    });
+    assert(updateUserRes.status === 200, 'Admin can update user details (HTTP 200 OK)');
+
+    // 25. Live Account Status Invalidation (Deactivation blocks active tokens)
+    console.log('\n[25] Checking Live Account Status Invalidation (Deactivated Accounts Blocked)...');
+    // First, login with the created test staff to get an active token
+    const testStaffLoginRes = await fetch(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: testStaffEmail, password: 'StaffPass@2026' }),
+    });
+    assert(testStaffLoginRes.status === 200, 'Test staff logged in successfully and obtained token');
+    const testStaffTokenData = await testStaffLoginRes.json();
+    const testStaffToken = testStaffTokenData.token;
+
+    // Verify token works on /api/auth/me
+    const activeStaffMeRes = await fetch(`${BASE_URL}/auth/me`, {
+      headers: { Authorization: `Bearer ${testStaffToken}` },
+    });
+    assert(activeStaffMeRes.status === 200, 'Active staff token verifies via /api/auth/me');
+
+    // Admin deactivates test staff account
+    const deactRes = await fetch(`${BASE_URL}/users/${createdStaffId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ status: 'inactive' }),
+    });
+    assert(deactRes.status === 200, 'Admin deactivates test staff account (HTTP 200)');
+
+    // Now, test that the previously active token is immediately rejected because user is inactive!
+    const deactStaffMeRes = await fetch(`${BASE_URL}/auth/me`, {
+      headers: { Authorization: `Bearer ${testStaffToken}` },
+    });
+    assert(deactStaffMeRes.status === 403, 'Deactivated user token is immediately rejected on protected route (HTTP 403 Forbidden)');
+
+    // Also attempt new login with deactivated user
+    const deactLoginRes = await fetch(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: testStaffEmail, password: 'StaffPass@2026' }),
+    });
+    assert(deactLoginRes.status === 403, 'Login attempt for deactivated account rejected (HTTP 403 Forbidden)');
+
+    // 26. Price Modification Protection & Activity Audit Log Query
+    console.log('\n[26] Checking Granular Price Protection & Activity Audit Logs...');
+    // Create a manager without prices:edit permission to test price lock
+    const restrictedMgrEmail = `restr_mgr_${Date.now()}@nexpos.com`;
+    const createRestrMgrRes = await fetch(`${BASE_URL}/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({
+        name: 'Restricted Manager',
+        email: restrictedMgrEmail,
+        password: 'MgrPass@2026',
+        role: 'manager',
+        permissions: {
+          canEditPrices: false,
+        },
+      }),
+    });
+    assert(createRestrMgrRes.status === 201, 'Created manager without price edit permission');
+
+    const restrMgrLoginRes = await fetch(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: restrictedMgrEmail, password: 'MgrPass@2026' }),
+    });
+    const restrMgrData = await restrMgrLoginRes.json();
+    const restrMgrToken = restrMgrData.token;
+
+    // Fetch existing product
+    const prodsRes = await fetch(`${BASE_URL}/products`);
+    const prodsData = await prodsRes.json();
+    const testProduct = prodsData.data && prodsData.data.length > 0 ? prodsData.data[0] : null;
+    assert(!!testProduct, 'Found existing product to test price modification');
+
+    // Restricted manager attempts to edit price -> should fail with 403
+    const editPriceRes = await fetch(`${BASE_URL}/products/${testProduct._id || testProduct.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${restrMgrToken}` },
+      body: JSON.stringify({
+        name: testProduct.name,
+        category: testProduct.category,
+        price: testProduct.price + 50,
+      }),
+    });
+    assert(editPriceRes.status === 403, 'Manager without prices:edit cannot change price (HTTP 403 Forbidden)');
+
+    // Admin queries activity logs
+    const logsRes = await fetch(`${BASE_URL}/users/activity-logs?limit=50`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert(logsRes.status === 200, 'Admin can query activity logs (GET /api/users/activity-logs)');
+    const logsData = await logsRes.json();
+    assert(Array.isArray(logsData.data), 'Activity logs data is an array');
+    assert(logsData.data.length > 0, 'Activity logs has recorded events');
+
+    // Verify sanitized logs (no password fields in details or metadata)
+    const hasRawPassword = logsData.data.some(
+      (log) => JSON.stringify(log).includes('StaffPass@2026') || JSON.stringify(log).includes('MgrPass@2026')
+    );
+    assert(!hasRawPassword, 'Activity logs strictly sanitize passwords (no credentials logged)');
+
     console.log('\n-------------------------------------------------');
     if (allPassed) {
       console.log('>>> ALL VERIFICATION CHECKS PASSED SUCCESSFULLY! <<<');

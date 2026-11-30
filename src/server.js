@@ -3,12 +3,18 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import fs from 'fs';
 import { connectDB } from './config/db.js';
 import healthRoutes from './routes/healthRoutes.js';
-import productRoutes, { seedInitialProductsIfEmpty } from './routes/productRoutes.js';
+import productRoutes from './routes/productRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
 import authRoutes, { initAdminAccount } from './routes/authRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import managerRoutes from './routes/managerRoutes.js';
+import settingRoutes from './routes/settingRoutes.js';
+import userRoutes from './routes/userRoutes.js';
+import superAdminRoutes from './routes/superAdminRoutes.js';
+import { attachTenantScope } from './middleware/tenantMiddleware.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -27,11 +33,11 @@ const clientUrls = process.env.CLIENT_URL
   ? process.env.CLIENT_URL.split(',').map((u) => u.trim().replace(/\/$/, ''))
   : defaultOrigins;
 
-// Connect to MongoDB using MONGODB_URI from .env
+// Connect to MongoDB using MONGODB_URI (platform_master)
 initAdminAccount();
-connectDB().then(() => {
-  initAdminAccount();
-  seedInitialProductsIfEmpty();
+connectDB().then(async () => {
+  await initAdminAccount();
+  console.log('[MULTI-TENANT] Platform Master initialized successfully.');
 });
 
 // Global Middleware
@@ -55,11 +61,12 @@ app.use(
   })
 );
 app.use(express.json());
+app.use(attachTenantScope);
 
 // API Root Index
 app.get('/', (req, res) => {
   res.json({
-    message: 'Dessert Shop POS Backend API',
+    message: 'POS Platform Backend API',
     endpoints: {
       health: 'GET /api/health',
       products: 'GET /api/products, POST /api/products',
@@ -72,8 +79,24 @@ app.get('/', (req, res) => {
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/manager', managerRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/settings', settingRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/superadmin', superAdminRoutes);
+
+// Serve Frontend static assets & SPA routes (/admin, /manager, /cashier, /orders) in production
+const frontendDist = path.resolve(__dirname, '../../frontend/dist');
+if (fs.existsSync(frontendDist)) {
+  app.use(express.static(frontendDist));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api')) {
+      return next();
+    }
+    res.sendFile(path.join(frontendDist, 'index.html'));
+  });
+}
 
 // Error Handling Middleware
 app.use(notFoundHandler);
@@ -87,7 +110,7 @@ const isDirectExecution =
 
 if (isDirectExecution) {
   const server = app.listen(PORT, () => {
-    console.log(`Dessert Shop POS backend running on http://localhost:${PORT}`);
+    console.log(`POS Platform backend running on http://localhost:${PORT}`);
   });
 
   server.on('error', (err) => {
@@ -95,7 +118,7 @@ if (isDirectExecution) {
       const fallbackPort = Number(PORT) + 1;
       console.warn(`[WARN] Port ${PORT} is occupied or reserved by OS. Falling back to port ${fallbackPort}...`);
       app.listen(fallbackPort, () => {
-        console.log(`Dessert Shop POS backend running on http://localhost:${fallbackPort}`);
+        console.log(`POS Platform backend running on http://localhost:${fallbackPort}`);
       });
     } else {
       console.error('Server error:', err);

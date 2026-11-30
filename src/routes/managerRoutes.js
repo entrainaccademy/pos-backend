@@ -1,0 +1,1555 @@
+import express from 'express';
+import mongoose from 'mongoose';
+import Order from '../models/Order.js';
+import Product from '../models/Product.js';
+import Staff from '../models/Staff.js';
+import User from '../models/User.js';
+import Attendance from '../models/Attendance.js';
+import Expense from '../models/Expense.js';
+import Shift from '../models/Shift.js';
+import Purchase from '../models/Purchase.js';
+import Wastage from '../models/Wastage.js';
+import { verifyManager, checkPermission } from '../middleware/authMiddleware.js';
+import { logActivity } from '../models/ActivityLog.js';
+import { memoryOrders } from './orderRoutes.js';
+import { memoryProducts } from './productRoutes.js';
+
+const router = express.Router();
+
+// Helper to get Kolkata date string (YYYY-MM-DD)
+function getKolkataDateKey(dateInput = new Date()) {
+  try {
+    const d = dateInput ? new Date(dateInput) : new Date();
+    if (isNaN(d.getTime())) {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+    }
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(d);
+  } catch {
+    return new Date().toISOString().split('T')[0];
+  }
+}
+
+// In-memory fallback stores when MongoDB is disconnected
+export let memoryStaff = [
+  {
+    _id: 'stf_01',
+    staffId: 'STF-101',
+    name: 'Rahul Sharma',
+    phone: '+91 98765 11223',
+    email: 'rahul@nexpos.com',
+    role: 'Head Cashier',
+    salary: 22000,
+    status: 'active',
+    assignedShift: 'Morning (8am-4pm)',
+    branch: 'Main Branch - Indiranagar',
+    joiningDate: '2026-01-15T00:00:00.000Z',
+  },
+  {
+    _id: 'stf_02',
+    staffId: 'STF-102',
+    name: 'Priya Nair',
+    phone: '+91 98765 44556',
+    email: 'priya@nexpos.com',
+    role: 'Barista & Dessert Specialist',
+    salary: 20000,
+    status: 'active',
+    assignedShift: 'Evening (4pm-12am)',
+    branch: 'Main Branch - Indiranagar',
+    joiningDate: '2026-02-01T00:00:00.000Z',
+  },
+  {
+    _id: 'stf_03',
+    staffId: 'STF-103',
+    name: 'Arjun Das',
+    phone: '+91 98765 77889',
+    email: 'arjun@nexpos.com',
+    role: 'Kitchen Helper',
+    salary: 16000,
+    status: 'active',
+    assignedShift: 'Morning (8am-4pm)',
+    branch: 'Main Branch - Indiranagar',
+    joiningDate: '2026-03-10T00:00:00.000Z',
+  },
+];
+
+export let memoryAttendance = [
+  {
+    _id: 'att_01',
+    staffId: 'STF-101',
+    staffName: 'Rahul Sharma',
+    date: getKolkataDateKey(),
+    clockIn: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
+    clockOut: null,
+    workingHours: 4,
+    status: 'Present',
+    notes: 'On duty counter',
+    recordedBy: 'Manager',
+  },
+  {
+    _id: 'att_02',
+    staffId: 'STF-102',
+    staffName: 'Priya Nair',
+    date: getKolkataDateKey(),
+    clockIn: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(),
+    clockOut: null,
+    workingHours: 1,
+    status: 'Present',
+    notes: 'Dessert counter',
+    recordedBy: 'Manager',
+  },
+];
+
+export let memoryExpenses = [
+  {
+    _id: 'exp_01',
+    title: 'Daily Fresh Dairy & Cream Supplies',
+    category: 'Raw Materials',
+    amount: 1450,
+    paymentMethod: 'UPI',
+    date: new Date().toISOString(),
+    notes: '20L full cream milk & cream for laban and mousse',
+    status: 'Approved',
+    recordedBy: 'Manager',
+    branch: 'Main Branch - Indiranagar',
+  },
+  {
+    _id: 'exp_02',
+    title: 'Takeaway Dessert Boxes & Bags',
+    category: 'Packaging',
+    amount: 850,
+    paymentMethod: 'Cash',
+    date: new Date().toISOString(),
+    notes: '100 kraft pastry boxes & branded bags',
+    status: 'Approved',
+    recordedBy: 'Manager',
+    branch: 'Main Branch - Indiranagar',
+  },
+];
+
+export let memoryShifts = [
+  {
+    _id: 'shf_current',
+    shiftNumber: `SHF-${getKolkataDateKey().replace(/-/g, '')}-01`,
+    cashierName: 'Rahul Sharma',
+    cashierId: 'STF-101',
+    startTime: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(),
+    endTime: null,
+    status: 'OPEN',
+    openingCash: 2000,
+    cashSales: 1250,
+    cashRefunds: 0,
+    cashExpenses: 850,
+    cashDepositsWithdrawals: 0,
+    expectedCash: 2400,
+    actualCash: 2400,
+    cashDifference: 0,
+    notes: 'Morning shift active',
+    approvedBy: 'Manager',
+    branch: 'Main Branch - Indiranagar',
+  },
+];
+
+export let memoryPurchases = [
+  {
+    _id: 'pur_01',
+    invoiceNumber: 'INV-SUP-901',
+    supplierName: 'Bengaluru Dairy Co-op',
+    supplierContact: '+91 99887 76655',
+    items: [
+      { itemName: 'Artisanal Whipping Cream', category: 'Raw Materials', quantity: 15, unit: 'L', unitCost: 180, totalCost: 2700 },
+      { itemName: 'Organic Butter', category: 'Raw Materials', quantity: 10, unit: 'kg', unitCost: 450, totalCost: 4500 },
+    ],
+    totalAmount: 7200,
+    paymentStatus: 'PAID',
+    purchaseDate: new Date().toISOString(),
+    notes: 'High grade pastry fat for croissants and waffles',
+    receivedBy: 'Manager',
+  },
+];
+
+export let memoryWastages = [
+  {
+    _id: 'wst_01',
+    productId: 'prod_croissant_sample',
+    productName: 'Almond Brown Sugar Croissant',
+    category: 'Dessert',
+    quantity: 2,
+    unit: 'portion',
+    estimatedCost: 160,
+    reason: 'damaged',
+    notes: 'Dropped during showcase arrangement',
+    recordedBy: 'Manager',
+    date: new Date().toISOString(),
+  },
+];
+
+// Seed initial staff for default shop if database is empty (Clean multi-tenant architecture: no demo seeds)
+export const seedManagerDataIfEmpty = async () => {};
+
+// =========================================================================
+// 1. MANAGER DASHBOARD STATS (KPI CARDS & CHARTS)
+// =========================================================================
+router.get('/stats', verifyManager, async (req, res, next) => {
+  try {
+    const todayKey = getKolkataDateKey();
+    const now = new Date();
+
+    let orders = [];
+    let products = [];
+    let expenses = [];
+    let shifts = [];
+
+    const userTenant = req.user?.tenantId;
+    const isSuperAdmin = req.user?.role === 'superadmin';
+    const requestedShop = req.query.shopId;
+    const effectiveTenant = isSuperAdmin ? (requestedShop || null) : (userTenant || req.tenantId || null);
+
+    const tenantFilter = (effectiveTenant && effectiveTenant !== 'all') ? { tenantId: effectiveTenant } : {};
+
+    if (mongoose.connection.readyState === 1) {
+      orders = await Order.find(tenantFilter).sort({ createdAt: -1 });
+      products = await Product.find(tenantFilter);
+      expenses = await Expense.find(tenantFilter);
+      shifts = await Shift.find(tenantFilter);
+    } else {
+      orders = (memoryOrders || []).filter((o) => {
+        if (!effectiveTenant || effectiveTenant === 'all') return true;
+        return String(o.tenantId) === String(effectiveTenant);
+      });
+      products = (memoryProducts || []).filter((p) => !effectiveTenant || String(p.tenantId) === String(effectiveTenant));
+      expenses = (memoryExpenses || []).filter((e) => !effectiveTenant || String(e.tenantId) === String(effectiveTenant));
+      shifts = (memoryShifts || []).filter((s) => !effectiveTenant || String(s.tenantId) === String(effectiveTenant));
+    }
+
+    // Today's Orders & Metrics
+    let todaySales = 0;
+    let todayOrdersCount = 0;
+    let todayCash = 0;
+    let todayUPI = 0;
+    let todayCard = 0;
+    let pendingOrdersCount = 0;
+
+    // Detailed LithosPOS Metrics
+    const yesterdayDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const yesterdayKey = getKolkataDateKey(yesterdayDate);
+
+    let dineInSales = 0;
+    let homeDeliverySales = 0;
+    let takeawaySales = 0;
+    let completedOrders = 0;
+    let activeOrders = 0;
+    let cancelledOrders = 0;
+    let totalCovers = 0;
+    let onlineOrdersCount = 0;
+    let onlineRevenue = 0;
+    const tablesUsedSet = new Set();
+
+    let yesterdaySales = 0;
+    let yesterdayOrdersCount = 0;
+    let yesterdayCovers = 0;
+    let yesterdayOnlineOrders = 0;
+
+    let prev7DaysSales = 0;
+    let last7DaysSales = 0;
+
+    // Hourly distribution for today (00 to 23)
+    const hourlyMap = Array.from({ length: 24 }, (_, i) => ({
+      hour: `${String(i).padStart(2, '0')}:00`,
+      sales: 0,
+      orders: 0,
+    }));
+
+    // Weekly trend (last 7 days)
+    const weekDays = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+      const k = getKolkataDateKey(d);
+      const label = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(d);
+      weekDays.push({ dateKey: k, dayLabel: label, sales: 0, orders: 0, isToday: k === todayKey });
+    }
+
+    // Previous 7 days keys
+    const prev7DaysKeys = [];
+    for (let i = 13; i >= 7; i--) {
+      const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+      prev7DaysKeys.push(getKolkataDateKey(d));
+    }
+
+    const categoryRevenueMap = {};
+    const productSoldMap = {};
+
+    orders.forEach((ord) => {
+      const ordTotal = Number(ord.total) || 0;
+      const ordDateKey = getKolkataDateKey(ord.createdAt);
+      const paymentStatus = String(ord.paymentStatus || '').toUpperCase();
+      const orderStatus = String(ord.orderStatus || '').toUpperCase();
+
+      const isCancelled = paymentStatus === 'CANCELLED' || orderStatus === 'CANCELLED';
+      const isPendingOrUnpaid = paymentStatus === 'PENDING' || paymentStatus === 'UNPAID' || orderStatus === 'DRAFT' || orderStatus === 'PENDING';
+      const isPaid = paymentStatus === 'PAID' || paymentStatus === 'COMPLETED' || orderStatus === 'COMPLETED';
+
+      if (isPendingOrUnpaid) {
+        pendingOrdersCount++;
+      }
+
+      // Check last 7 days match (Paid/completed orders only)
+      const matchingDay = weekDays.find((wd) => wd.dateKey === ordDateKey);
+      if (matchingDay && !isCancelled && isPaid) {
+        matchingDay.sales += ordTotal;
+        matchingDay.orders += 1;
+        last7DaysSales += ordTotal;
+      }
+
+      // Check previous 7 days (Paid/completed orders only)
+      if (prev7DaysKeys.includes(ordDateKey) && !isCancelled && isPaid) {
+        prev7DaysSales += ordTotal;
+      }
+
+      // Today
+      if (ordDateKey === todayKey) {
+        if (isCancelled) {
+          cancelledOrders++;
+          return;
+        }
+
+        if (!isPaid) {
+          activeOrders++;
+          return;
+        }
+
+        todaySales += ordTotal;
+        todayOrdersCount += 1;
+        completedOrders++;
+
+        const sType = String(ord.serviceType || '').toLowerCase();
+        if (sType.includes('dine')) {
+          dineInSales += ordTotal;
+          if (ord.tableNumber) tablesUsedSet.add(ord.tableNumber);
+        } else if (sType.includes('delivery')) {
+          homeDeliverySales += ordTotal;
+          onlineOrdersCount++;
+          onlineRevenue += ordTotal;
+        } else {
+          takeawaySales += ordTotal;
+        }
+
+        const coversInOrder = (ord.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
+        totalCovers += Math.max(1, coversInOrder);
+
+        if (ord.paymentMethod === 'Cash') todayCash += ordTotal;
+        else if (ord.paymentMethod === 'UPI') todayUPI += ordTotal;
+        else if (ord.paymentMethod === 'Card') todayCard += ordTotal;
+
+        const ordHour = new Date(ord.createdAt).getHours();
+        if (hourlyMap[ordHour]) {
+          hourlyMap[ordHour].sales += ordTotal;
+          hourlyMap[ordHour].orders += 1;
+        }
+
+        // Aggregate items
+        (ord.items || []).forEach((item) => {
+          const cat = item.category || 'Dessert';
+          categoryRevenueMap[cat] = (categoryRevenueMap[cat] || 0) + (Number(item.total) || item.price * item.quantity);
+
+          const pName = item.name;
+          if (!productSoldMap[pName]) {
+            productSoldMap[pName] = { name: pName, quantity: 0, revenue: 0, category: cat };
+          }
+          productSoldMap[pName].quantity += Number(item.quantity) || 1;
+          productSoldMap[pName].revenue += Number(item.total) || item.price * item.quantity;
+        });
+      } else if (ordDateKey === yesterdayKey && !isCancelled) {
+        yesterdaySales += ordTotal;
+        yesterdayOrdersCount += 1;
+        const coversInOrder = (ord.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
+        yesterdayCovers += Math.max(1, coversInOrder);
+        const sType = String(ord.serviceType || '').toLowerCase();
+        if (sType.includes('delivery')) yesterdayOnlineOrders++;
+      }
+    });
+
+    // Calculate Peak Hour
+    let peakHour = '—';
+    let maxHourlySales = 0;
+    hourlyMap.forEach((h) => {
+      if (h.sales > maxHourlySales && h.sales > 0) {
+        maxHourlySales = h.sales;
+        const hourNum = parseInt(h.hour.split(':')[0], 10);
+        const ampm = hourNum >= 12 ? 'PM' : 'AM';
+        const formatted = `${hourNum % 12 || 12}:00 ${ampm}`;
+        peakHour = formatted;
+      }
+    });
+
+    // Percentage Growth vs Yesterday
+    const revenueGrowth = yesterdaySales > 0 ? Math.round(((todaySales - yesterdaySales) / yesterdaySales) * 100) : 0;
+    const ordersGrowth = yesterdayOrdersCount > 0 ? Math.round(((todayOrdersCount - yesterdayOrdersCount) / yesterdayOrdersCount) * 100) : 0;
+    const coversGrowth = yesterdayCovers > 0 ? Math.round(((totalCovers - yesterdayCovers) / yesterdayCovers) * 100) : 0;
+    const onlineGrowth = yesterdayOnlineOrders > 0 ? Math.round(((onlineOrdersCount - yesterdayOnlineOrders) / yesterdayOnlineOrders) * 100) : 0;
+
+    const revPerCover = totalCovers > 0 ? Math.round((todaySales / totalCovers) * 100) / 100 : 0;
+    const tablesUsed = tablesUsedSet.size;
+    const totalTables = 12;
+    const turnoverRate = tablesUsed > 0 ? `${(Math.round((completedOrders / Math.max(1, tablesUsed)) * 10) / 10)}x` : '0x';
+    const turnoverGrowth = 0;
+    const avgTime = completedOrders > 0 ? '25 min' : '0 min';
+    const onlinePercentage = todayOrdersCount > 0 ? Math.round((onlineOrdersCount / todayOrdersCount) * 100) : 0;
+
+    const revenueComparisonPercent = prev7DaysSales > 0 ? Math.round(((last7DaysSales - prev7DaysSales) / prev7DaysSales) * 100) : 0;
+
+    // Channel Performance
+    const channelPerformance = {
+      totalRevenue: todaySales,
+      channelsCount: (dineInSales > 0 ? 1 : 0) + (takeawaySales > 0 ? 1 : 0) + (homeDeliverySales > 0 ? 1 : 0),
+      channels: [
+        {
+          id: 'dine_in',
+          name: 'Dine-In',
+          revenue: dineInSales,
+          percentage: todaySales > 0 ? Math.round((dineInSales / todaySales) * 100) : 0,
+          color: '#3B82F6',
+        },
+        {
+          id: 'takeaway',
+          name: 'Takeaway',
+          revenue: takeawaySales,
+          percentage: todaySales > 0 ? Math.round((takeawaySales / todaySales) * 100) : 0,
+          color: '#F97316',
+        },
+        {
+          id: 'home_delivery',
+          name: 'Home Delivery',
+          revenue: homeDeliverySales,
+          percentage: todaySales > 0 ? Math.round((homeDeliverySales / todaySales) * 100) : 0,
+          color: '#10B981',
+        },
+      ],
+    };
+
+    // Expenses for today
+    const todayExpensesTotal = expenses
+      .filter((exp) => getKolkataDateKey(exp.date) === todayKey && exp.status !== 'Rejected')
+      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+
+    // Food Cost estimate: ~35% of today's sales
+    const estimatedCOGS = Math.round(todaySales * 0.35);
+    const estimatedProfit = Math.max(0, todaySales - estimatedCOGS - todayExpensesTotal);
+    const averageOrderValue = todayOrdersCount > 0 ? Math.round(todaySales / todayOrdersCount) : 0;
+
+    // Inventory Alerts
+    const lowStockAlerts = products.filter(
+      (p) => p.isAvailable === false || (p.trackStock && Number(p.stockQuantity) <= Number(p.lowStockAlert || 10))
+    ).length;
+
+    // Top Selling Products sorted by revenue
+    const topProducts = Object.values(productSoldMap)
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5);
+
+    // Categories Breakdown
+    const topCategories = Object.entries(categoryRevenueMap)
+      .map(([cat, rev]) => ({
+        category: cat,
+        revenue: rev,
+        share: todaySales > 0 ? Math.round((rev / todaySales) * 100) : 0,
+      }))
+      .sort((a, b) => b.revenue - a.revenue);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        lithosStats: {
+          todayRevenue: {
+            total: todaySales,
+            dineIn: dineInSales,
+            homeDelivery: homeDeliverySales,
+            takeaway: takeawaySales,
+            growthPercent: revenueGrowth,
+          },
+          orders: {
+            total: todayOrdersCount,
+            completed: completedOrders,
+            active: activeOrders,
+            cancelled: cancelledOrders,
+            growthPercent: ordersGrowth,
+          },
+          covers: {
+            total: totalCovers,
+            revPerCover,
+            peakHour,
+            growthPercent: coversGrowth,
+          },
+          tableTurnover: {
+            rate: turnoverRate,
+            avgTime,
+            tablesUsed: `${tablesUsed}/${totalTables}`,
+            growthPercent: turnoverGrowth,
+          },
+          onlineOrders: {
+            total: onlineOrdersCount,
+            revenue: onlineRevenue,
+            avgPrepTime: onlineOrdersCount > 0 ? '15 min' : '0 min',
+            percentage: onlinePercentage,
+            growthPercent: onlineGrowth,
+          },
+          revenueLast7Days: {
+            days: weekDays.map((w) => ({
+              day: w.dayLabel,
+              date: w.dateKey,
+              revenue: w.sales,
+              orders: w.orders,
+              isToday: w.isToday,
+            })),
+            previousPeriodRevenue: prev7DaysSales,
+            comparisonPercent: revenueComparisonPercent,
+          },
+          channelPerformance,
+        },
+        kpis: {
+          todaySales,
+          todayOrdersCount,
+          estimatedProfit,
+          todayExpensesTotal,
+          todayCash,
+          todayUPI,
+          todayCard,
+          averageOrderValue,
+          pendingOrdersCount,
+          lowStockAlerts,
+        },
+        charts: {
+          weeklySales: weekDays,
+          hourlySales: hourlyMap,
+          topProducts,
+          topCategories,
+          paymentBreakdown: [
+            { method: 'UPI', amount: todayUPI, count: orders.filter((o) => getKolkataDateKey(o.createdAt) === todayKey && o.paymentMethod === 'UPI').length },
+            { method: 'Cash', amount: todayCash, count: orders.filter((o) => getKolkataDateKey(o.createdAt) === todayKey && o.paymentMethod === 'Cash').length },
+            { method: 'Card', amount: todayCard, count: orders.filter((o) => getKolkataDateKey(o.createdAt) === todayKey && o.paymentMethod === 'Card').length },
+          ],
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// =========================================================================
+// 2. COMPLETE SALES & OPERATIONS REPORTS (15 REPORTS!)
+// =========================================================================
+router.get('/reports', verifyManager, async (req, res, next) => {
+  try {
+    const { type = 'daily_sales', startDate, endDate, cashier, paymentMethod } = req.query;
+
+    let orders = [];
+    let expenses = [];
+
+    if (mongoose.connection.readyState === 1) {
+      orders = await Order.find().sort({ createdAt: -1 });
+      expenses = await Expense.find();
+    } else {
+      orders = [...memoryOrders];
+      expenses = [...memoryExpenses];
+    }
+
+    // Filter by Date Range if provided
+    let filteredOrders = orders.filter((ord) => {
+      if (startDate) {
+        const ordDate = new Date(ord.createdAt);
+        if (ordDate < new Date(startDate)) return false;
+      }
+      if (endDate) {
+        const ordDate = new Date(ord.createdAt);
+        if (ordDate > new Date(endDate + 'T23:59:59.999Z')) return false;
+      }
+      if (paymentMethod && paymentMethod !== 'All' && ord.paymentMethod !== paymentMethod) {
+        return false;
+      }
+      return true;
+    });
+
+    let reportRows = [];
+    let summary = {
+      grossSales: 0,
+      discounts: 0,
+      taxes: 0,
+      refunds: 0,
+      netSales: 0,
+      orderCount: 0,
+      totalExpenses: 0,
+      estimatedProfit: 0,
+    };
+
+    filteredOrders.forEach((ord) => {
+      if (ord.paymentStatus === 'CANCELLED' || ord.orderStatus === 'CANCELLED') {
+        summary.refunds += Number(ord.total) || 0;
+        return;
+      }
+      summary.grossSales += (Number(ord.subtotal) || 0);
+      summary.discounts += (Number(ord.discount) || 0);
+      summary.taxes += (Number(ord.tax) || 0);
+      summary.netSales += (Number(ord.total) || 0);
+      summary.orderCount += 1;
+    });
+
+    summary.totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    summary.estimatedProfit = Math.max(0, summary.netSales - Math.round(summary.netSales * 0.35) - summary.totalExpenses);
+
+    // Generate specific report structure based on requested report type
+    switch (type) {
+      case 'product_wise': {
+        const prodMap = {};
+        filteredOrders.forEach((ord) => {
+          if (ord.paymentStatus === 'CANCELLED') return;
+          (ord.items || []).forEach((item) => {
+            if (!prodMap[item.name]) {
+              prodMap[item.name] = {
+                productName: item.name,
+                category: item.category || 'Dessert',
+                quantitySold: 0,
+                unitPrice: item.price,
+                totalRevenue: 0,
+              };
+            }
+            prodMap[item.name].quantitySold += item.quantity || 1;
+            prodMap[item.name].totalRevenue += (item.price * item.quantity);
+          });
+        });
+        reportRows = Object.values(prodMap).sort((a, b) => b.totalRevenue - a.totalRevenue);
+        break;
+      }
+
+      case 'category_wise': {
+        const catMap = {};
+        filteredOrders.forEach((ord) => {
+          if (ord.paymentStatus === 'CANCELLED') return;
+          (ord.items || []).forEach((item) => {
+            const cat = item.category || 'Dessert';
+            if (!catMap[cat]) {
+              catMap[cat] = { category: cat, itemsSold: 0, revenue: 0 };
+            }
+            catMap[cat].itemsSold += item.quantity || 1;
+            catMap[cat].revenue += (item.price * item.quantity);
+          });
+        });
+        reportRows = Object.values(catMap);
+        break;
+      }
+
+      case 'payment_method': {
+        const pmMap = {
+          UPI: { method: 'UPI', orders: 0, total: 0 },
+          Cash: { method: 'Cash', orders: 0, total: 0 },
+          Card: { method: 'Card', orders: 0, total: 0 },
+        };
+        filteredOrders.forEach((ord) => {
+          if (ord.paymentStatus === 'CANCELLED') return;
+          const pm = ord.paymentMethod || 'UPI';
+          if (!pmMap[pm]) pmMap[pm] = { method: pm, orders: 0, total: 0 };
+          pmMap[pm].orders += 1;
+          pmMap[pm].total += (Number(ord.total) || 0);
+        });
+        reportRows = Object.values(pmMap);
+        break;
+      }
+
+      case 'discounts': {
+        reportRows = filteredOrders
+          .filter((o) => (Number(o.discount) || 0) > 0)
+          .map((o) => ({
+            orderNumber: o.orderNumber,
+            date: o.createdAt,
+            serviceType: o.serviceType,
+            subtotal: o.subtotal,
+            discount: o.discount,
+            discountPercent: o.discountPercent,
+            totalPaid: o.total,
+          }));
+        break;
+      }
+
+      case 'refunds_cancellations': {
+        reportRows = orders
+          .filter((o) => o.paymentStatus === 'CANCELLED' || o.orderStatus === 'CANCELLED')
+          .map((o) => ({
+            orderNumber: o.orderNumber,
+            date: o.createdAt,
+            totalRefunded: o.total,
+            reason: o.notes || 'Customer cancelled bill',
+            paymentMethod: o.paymentMethod,
+          }));
+        break;
+      }
+
+      case 'tax_gst': {
+        reportRows = filteredOrders
+          .filter((o) => o.paymentStatus !== 'CANCELLED')
+          .map((o) => ({
+            orderNumber: o.orderNumber,
+            date: o.createdAt,
+            taxableSubtotal: o.subtotal - (o.discount || 0),
+            gstRate: `${o.taxRate || 5}%`,
+            taxAmount: o.tax,
+            pricingType: o.taxPricingType || 'exclusive',
+            totalWithTax: o.total,
+          }));
+        break;
+      }
+
+      case 'daily_sales':
+      default: {
+        // Group by Date
+        const dayMap = {};
+        filteredOrders.forEach((ord) => {
+          const dKey = getKolkataDateKey(ord.createdAt);
+          if (!dayMap[dKey]) {
+            dayMap[dKey] = {
+              date: dKey,
+              ordersCount: 0,
+              gross: 0,
+              discounts: 0,
+              taxes: 0,
+              net: 0,
+              cash: 0,
+              upi: 0,
+              card: 0,
+            };
+          }
+          if (ord.paymentStatus !== 'CANCELLED') {
+            dayMap[dKey].ordersCount += 1;
+            dayMap[dKey].gross += (ord.subtotal || 0);
+            dayMap[dKey].discounts += (ord.discount || 0);
+            dayMap[dKey].taxes += (ord.tax || 0);
+            dayMap[dKey].net += (ord.total || 0);
+
+            if (ord.paymentMethod === 'Cash') dayMap[dKey].cash += ord.total;
+            else if (ord.paymentMethod === 'UPI') dayMap[dKey].upi += ord.total;
+            else if (ord.paymentMethod === 'Card') dayMap[dKey].card += ord.total;
+          }
+        });
+        reportRows = Object.values(dayMap).sort((a, b) => b.date.localeCompare(a.date));
+        break;
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      reportType: type,
+      summary,
+      rows: reportRows,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// =========================================================================
+// 3. STAFF MANAGEMENT ENDPOINTS (CRUD)
+// =========================================================================
+router.get('/staff', verifyManager, async (req, res, next) => {
+  try {
+    const userTenant = req.user?.role === 'superadmin' ? (req.query.shopId || null) : (req.user?.tenantId || 'shop_laban_01');
+    const tenantFilter = userTenant ? { tenantId: userTenant } : {};
+
+    let staffList = [];
+    if (mongoose.connection.readyState === 1) {
+      const dbStaff = await Staff.find(tenantFilter).sort({ createdAt: -1 }).lean();
+      staffList = [...dbStaff];
+
+      // Auto-include any Cashier or operational users in staff roster if not already present
+      const operationalUsers = await User.find({
+        ...tenantFilter,
+        role: { $in: ['cashier', 'waiter', 'kitchen', 'storekeeper'] },
+      }).lean();
+
+      for (const u of operationalUsers) {
+        const alreadyExists = staffList.some(
+          (s) => (s.email && u.email && s.email.toLowerCase() === u.email.toLowerCase()) ||
+                 (s.name && u.name && s.name.toLowerCase() === u.name.toLowerCase())
+        );
+        if (!alreadyExists) {
+          staffList.push({
+            _id: u._id,
+            tenantId: u.tenantId || userTenant,
+            staffId: `USR-${String(u._id).slice(-4).toUpperCase()}`,
+            name: u.name,
+            phone: u.phone || '',
+            email: u.email,
+            role: u.role === 'cashier' ? 'Cashier' : u.role.charAt(0).toUpperCase() + u.role.slice(1),
+            salary: 20000,
+            assignedShift: 'Morning (8am-4pm)',
+            branch: u.branch || req.user?.branch || 'Main Branch',
+            status: u.status || 'active',
+          });
+        }
+      }
+    } else {
+      staffList = memoryStaff.filter((s) => !userTenant || (s.tenantId || 'shop_laban_01') === userTenant);
+    }
+    res.status(200).json({ success: true, data: staffList });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/staff', verifyManager, async (req, res, next) => {
+  try {
+    const { name, phone, email, role, salary, assignedShift, branch } = req.body;
+    if (!name || !role) {
+      return res.status(400).json({ success: false, error: 'Staff name and job role are required' });
+    }
+
+    const userTenant = req.user?.role === 'superadmin' ? (req.body.tenantId || 'shop_laban_01') : (req.user?.tenantId || 'shop_laban_01');
+    const tenantFilter = { tenantId: userTenant };
+
+    const count = (mongoose.connection.readyState === 1 ? await Staff.countDocuments(tenantFilter) : memoryStaff.filter(s => (s.tenantId || 'shop_laban_01') === userTenant).length) + 1;
+    const staffId = `STF-${100 + count}`;
+
+    const newStaffData = {
+      tenantId: userTenant,
+      staffId,
+      name: name.trim(),
+      phone: phone || '',
+      email: email ? email.trim().toLowerCase() : '',
+      role: role.trim(),
+      salary: Number(salary) || 20000,
+      assignedShift: assignedShift || 'Morning (8am-4pm)',
+      branch: branch || req.user?.branch || 'Main Branch - Indiranagar',
+      status: 'active',
+      joiningDate: new Date(),
+    };
+
+    let createdStaff;
+    if (mongoose.connection.readyState === 1) {
+      createdStaff = await Staff.create(newStaffData);
+    } else {
+      createdStaff = { _id: `stf_${Date.now()}`, ...newStaffData };
+      memoryStaff.unshift(createdStaff);
+    }
+
+    res.status(201).json({ success: true, message: 'Staff member added', data: createdStaff });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/staff/:id', verifyManager, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const updates = req.body;
+    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId || 'shop_laban_01');
+    const tenantFilter = userTenant ? { tenantId: userTenant } : {};
+
+    let updatedStaff;
+    if (mongoose.connection.readyState === 1) {
+      updatedStaff = await Staff.findOneAndUpdate({ _id: id, ...tenantFilter }, updates, { new: true });
+    } else {
+      const idx = memoryStaff.findIndex((s) => (s._id === id || s.staffId === id) && (!userTenant || (s.tenantId || 'shop_laban_01') === userTenant));
+      if (idx !== -1) {
+        memoryStaff[idx] = { ...memoryStaff[idx], ...updates };
+        updatedStaff = memoryStaff[idx];
+      }
+    }
+
+    if (!updatedStaff) {
+      return res.status(404).json({ success: false, error: 'Staff member not found in this shop' });
+    }
+
+    res.status(200).json({ success: true, message: 'Staff updated', data: updatedStaff });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/staff/:id', verifyManager, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId || 'shop_laban_01');
+    const tenantFilter = userTenant ? { tenantId: userTenant } : {};
+
+    if (mongoose.connection.readyState === 1) {
+      await Staff.findOneAndUpdate({ _id: id, ...tenantFilter }, { status: 'inactive' });
+    } else {
+      const idx = memoryStaff.findIndex((s) => (s._id === id || s.staffId === id) && (!userTenant || (s.tenantId || 'shop_laban_01') === userTenant));
+      if (idx !== -1) memoryStaff[idx].status = 'inactive';
+    }
+    res.status(200).json({ success: true, message: 'Staff member deactivated' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// =========================================================================
+// 4. ATTENDANCE SYSTEM
+// =========================================================================
+router.get('/attendance', verifyManager, async (req, res, next) => {
+  try {
+    const dateKey = req.query.date || getKolkataDateKey();
+    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId || 'shop_laban_01');
+    const tenantFilter = userTenant ? { tenantId: userTenant } : {};
+    let records = [];
+
+    if (mongoose.connection.readyState === 1) {
+      records = await Attendance.find({ ...tenantFilter, date: dateKey }).sort({ clockIn: -1 });
+    } else {
+      records = memoryAttendance.filter(
+        (a) => a.date === dateKey && (!userTenant || a.tenantId === userTenant)
+      );
+    }
+
+    res.status(200).json({ success: true, data: records });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/attendance/clock-in', verifyManager, async (req, res, next) => {
+  try {
+    const { staffId, staffName, notes } = req.body;
+    if (!staffId || !staffName) {
+      return res.status(400).json({ success: false, error: 'Staff ID and name required' });
+    }
+
+    const today = getKolkataDateKey();
+    const tenantId = req.user?.tenantId || 'shop_laban_01';
+    const clockInData = {
+      tenantId,
+      staffId,
+      staffName,
+      date: today,
+      clockIn: new Date(),
+      clockOut: null,
+      workingHours: 0,
+      status: 'Present',
+      notes: notes || '',
+      recordedBy: req.user?.name || 'Manager',
+    };
+
+    let record;
+    if (mongoose.connection.readyState === 1) {
+      record = await Attendance.create(clockInData);
+    } else {
+      record = { _id: `att_${Date.now()}`, ...clockInData };
+      memoryAttendance.unshift(record);
+    }
+
+    res.status(201).json({ success: true, message: 'Staff clocked in successfully', data: record });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/attendance/clock-out', verifyManager, async (req, res, next) => {
+  try {
+    const { id, notes } = req.body;
+    const now = new Date();
+
+    let record;
+    if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
+      record = await Attendance.findById(id);
+      if (record) {
+        record.clockOut = now;
+        const diffHrs = (now.getTime() - new Date(record.clockIn).getTime()) / (1000 * 60 * 60);
+        record.workingHours = Math.round(diffHrs * 10) / 10;
+        if (notes) record.notes = notes;
+        await record.save();
+      }
+    } else {
+      const r = memoryAttendance.find((a) => String(a._id) === String(id));
+      if (r) {
+        r.clockOut = now.toISOString();
+        const diffHrs = (now.getTime() - new Date(r.clockIn).getTime()) / (1000 * 60 * 60);
+        r.workingHours = Math.round(diffHrs * 10) / 10;
+        if (notes) r.notes = notes;
+        record = r;
+      }
+    }
+
+    if (!record) {
+      return res.status(404).json({ success: false, error: 'Attendance record not found' });
+    }
+
+    res.status(200).json({ success: true, message: 'Staff clocked out', data: record });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// =========================================================================
+// 5. EXPENSE MANAGEMENT (CRUD)
+// =========================================================================
+router.get('/expenses', verifyManager, async (req, res, next) => {
+  try {
+    let list = [];
+    if (mongoose.connection.readyState === 1) {
+      list = await Expense.find().sort({ date: -1 });
+    } else {
+      list = [...memoryExpenses];
+    }
+    res.status(200).json({ success: true, data: list });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/expenses', verifyManager, checkPermission('canManageExpenses'), async (req, res, next) => {
+  try {
+    const { title, category, amount, paymentMethod, date, notes } = req.body;
+    if (!title || !amount) {
+      return res.status(400).json({ success: false, error: 'Expense title and amount are required' });
+    }
+
+    const newExpense = {
+      title: title.trim(),
+      category: category || 'Other Expenses',
+      amount: Number(amount),
+      paymentMethod: paymentMethod || 'Cash',
+      date: date ? new Date(date) : new Date(),
+      notes: notes || '',
+      status: 'Approved',
+      recordedBy: req.user?.name || 'Manager',
+      branch: req.user?.branch || 'Main Branch - Indiranagar',
+    };
+
+    let created;
+    if (mongoose.connection.readyState === 1) {
+      created = await Expense.create(newExpense);
+    } else {
+      created = { _id: `exp_${Date.now()}`, ...newExpense };
+      memoryExpenses.unshift(created);
+    }
+
+    res.status(201).json({ success: true, message: 'Expense recorded successfully', data: created });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/expenses/:id', verifyManager, checkPermission('canManageExpenses'), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (mongoose.connection.readyState === 1) {
+      await Expense.findByIdAndDelete(id);
+    } else {
+      memoryExpenses = memoryExpenses.filter((e) => e._id !== id);
+    }
+    res.status(200).json({ success: true, message: 'Expense deleted' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// =========================================================================
+// 6. SHIFT & CASH RECONCILIATION
+// =========================================================================
+router.get('/shifts/current', verifyManager, async (req, res, next) => {
+  try {
+    let currentShift = null;
+    if (mongoose.connection.readyState === 1) {
+      currentShift = await Shift.findOne({ status: 'OPEN' }).sort({ createdAt: -1 });
+    } else {
+      currentShift = memoryShifts.find((s) => s.status === 'OPEN') || null;
+    }
+    res.status(200).json({ success: true, data: currentShift });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/shifts/open', verifyManager, async (req, res, next) => {
+  try {
+    const { cashierName, openingCash, notes } = req.body;
+    const shiftNumber = `SHF-${getKolkataDateKey().replace(/-/g, '')}-${Date.now().toString().slice(-4)}`;
+
+    const newShiftData = {
+      shiftNumber,
+      cashierName: cashierName || req.user?.name || 'Counter Cashier',
+      cashierId: req.user?.id || 'STF-01',
+      startTime: new Date(),
+      status: 'OPEN',
+      openingCash: Number(openingCash) || 2000,
+      cashSales: 0,
+      cashRefunds: 0,
+      cashExpenses: 0,
+      cashDepositsWithdrawals: 0,
+      expectedCash: Number(openingCash) || 2000,
+      actualCash: Number(openingCash) || 2000,
+      cashDifference: 0,
+      notes: notes || '',
+      approvedBy: req.user?.name || 'Manager',
+      branch: req.user?.branch || 'Main Branch - Indiranagar',
+    };
+
+    let shift;
+    if (mongoose.connection.readyState === 1) {
+      shift = await Shift.create(newShiftData);
+    } else {
+      shift = { _id: `shf_${Date.now()}`, ...newShiftData };
+      memoryShifts.unshift(shift);
+    }
+
+    res.status(201).json({ success: true, message: 'Shift opened successfully', data: shift });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/shifts/close', verifyManager, async (req, res, next) => {
+  try {
+    const { id, actualCash, notes } = req.body;
+    const actual = Number(actualCash) || 0;
+
+    let shift;
+    if (mongoose.connection.readyState === 1) {
+      shift = id ? await Shift.findById(id) : await Shift.findOne({ status: 'OPEN' });
+      if (shift) {
+        shift.endTime = new Date();
+        shift.status = 'CLOSED';
+        shift.actualCash = actual;
+        shift.cashDifference = actual - shift.expectedCash;
+        if (notes) shift.notes = notes;
+        await shift.save();
+      }
+    } else {
+      shift = memoryShifts.find((s) => s.status === 'OPEN');
+      if (shift) {
+        shift.endTime = new Date().toISOString();
+        shift.status = 'CLOSED';
+        shift.actualCash = actual;
+        shift.cashDifference = actual - shift.expectedCash;
+        if (notes) shift.notes = notes;
+      }
+    }
+
+    if (!shift) {
+      return res.status(404).json({ success: false, error: 'No active open shift found to close' });
+    }
+
+    res.status(200).json({ success: true, message: 'Shift closed successfully', data: shift });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// =========================================================================
+// 7. INVENTORY PURCHASES & WASTAGE
+// =========================================================================
+router.get('/purchases', verifyManager, async (req, res, next) => {
+  try {
+    let list = [];
+    const tenantId = req.user?.role === 'superadmin' ? (req.query.shopId || null) : (req.user?.tenantId || req.tenantId || null);
+    const tenantFilter = tenantId ? { tenantId } : {};
+
+    if (mongoose.connection.readyState === 1) {
+      list = await Purchase.find(tenantFilter).sort({ purchaseDate: -1, createdAt: -1 });
+    } else {
+      list = memoryPurchases.filter(
+        (p) => !tenantId || String(p.tenantId) === String(tenantId)
+      );
+    }
+    res.status(200).json({ success: true, data: list });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/purchases', verifyManager, async (req, res, next) => {
+  try {
+    const {
+      supplierName,
+      supplierContact,
+      items,
+      subtotal,
+      tax,
+      discount,
+      totalAmount,
+      status = 'Pending',
+      paymentStatus = 'PENDING',
+      notes,
+      invoiceNumber: customInv,
+      orderDate,
+      purchaseDate,
+      expectedDelivery,
+    } = req.body;
+
+    if (!supplierName || !items || items.length === 0) {
+      return res.status(400).json({ success: false, error: 'Supplier name and line items are required' });
+    }
+
+    const tenantId = req.user?.role === 'superadmin' ? (req.query.shopId || req.body.tenantId || 'shop_laban_01') : (req.user?.tenantId || req.tenantId || 'shop_laban_01');
+    const invoiceNumber = (customInv || req.body.poNumber || '').trim() || `PO-${Date.now().toString().slice(-6)}`;
+    const normalizedStatus = ['Draft', 'Pending', 'Received', 'Cancelled'].includes(status) ? status : 'Pending';
+
+    const pDate = purchaseDate || orderDate ? new Date(purchaseDate || orderDate) : new Date();
+    const expDel = expectedDelivery ? new Date(expectedDelivery) : null;
+
+    const newPurchase = {
+      tenantId,
+      invoiceNumber,
+      supplierName: supplierName.trim(),
+      supplierContact: supplierContact ? supplierContact.trim() : '',
+      items,
+      subtotal: Number(subtotal) || Number(totalAmount) || 0,
+      tax: Number(tax) || 0,
+      discount: Number(discount) || 0,
+      totalAmount: Number(totalAmount) || 0,
+      status: normalizedStatus,
+      paymentStatus: paymentStatus || (normalizedStatus === 'Draft' ? 'PENDING' : 'PAID'),
+      purchaseDate: pDate,
+      expectedDelivery: expDel,
+      notes: notes ? notes.trim() : '',
+      receivedBy: req.user?.name || 'Manager',
+    };
+
+    let created;
+    if (mongoose.connection.readyState === 1) {
+      created = await Purchase.create(newPurchase);
+
+      // Automatically update product stock only when marked as Received
+      if (normalizedStatus === 'Received') {
+        try {
+          const Product = (await import('../models/Product.js')).default;
+          for (const item of items) {
+            if (item.productId) {
+              await Product.updateOne(
+                { _id: item.productId, tenantId },
+                { $inc: { stockQuantity: Number(item.quantity) || 0 } }
+              );
+            } else if (item.itemName) {
+              await Product.updateOne(
+                { name: { $regex: new RegExp(`^${item.itemName.trim()}$`, 'i') }, tenantId },
+                { $inc: { stockQuantity: Number(item.quantity) || 0 } }
+              );
+            }
+          }
+        } catch (stockErr) {
+          console.warn('Could not increment stock for purchase item:', stockErr.message);
+        }
+      }
+    } else {
+      created = { _id: `pur_${Date.now()}`, ...newPurchase };
+      memoryPurchases.unshift(created);
+    }
+
+    res.status(201).json({ success: true, message: 'Purchase order created successfully', data: created });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/purchases/:id', verifyManager, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const {
+      supplierName,
+      supplierContact,
+      items,
+      subtotal,
+      tax,
+      discount,
+      totalAmount,
+      status,
+      paymentStatus,
+      notes,
+      expectedDelivery,
+      orderDate,
+    } = req.body;
+
+    const tenantId = req.user?.role === 'superadmin' ? (req.query.shopId || null) : (req.user?.tenantId || req.tenantId || null);
+    const filter = { _id: id };
+    if (tenantId) filter.tenantId = tenantId;
+
+    if (mongoose.connection.readyState === 1) {
+      const existing = await Purchase.findOne(filter);
+      if (!existing) {
+        return res.status(404).json({ success: false, error: 'Purchase order not found.' });
+      }
+
+      const prevStatus = existing.status;
+      if (supplierName) existing.supplierName = supplierName.trim();
+      if (supplierContact !== undefined) existing.supplierContact = supplierContact.trim();
+      if (Array.isArray(items) && items.length > 0) existing.items = items;
+      if (subtotal !== undefined) existing.subtotal = Number(subtotal);
+      if (tax !== undefined) existing.tax = Number(tax);
+      if (discount !== undefined) existing.discount = Number(discount);
+      if (totalAmount !== undefined) existing.totalAmount = Number(totalAmount);
+      if (status && ['Draft', 'Pending', 'Received', 'Cancelled'].includes(status)) {
+        existing.status = status;
+      }
+      if (paymentStatus) existing.paymentStatus = paymentStatus;
+      if (notes !== undefined) existing.notes = notes.trim();
+      if (expectedDelivery !== undefined) existing.expectedDelivery = expectedDelivery ? new Date(expectedDelivery) : null;
+      if (orderDate) existing.purchaseDate = new Date(orderDate);
+
+      const updated = await existing.save();
+
+      // If transitioning to Received for the first time, increment product stock
+      if (existing.status === 'Received' && prevStatus !== 'Received') {
+        try {
+          const Product = (await import('../models/Product.js')).default;
+          for (const item of existing.items || []) {
+            if (item.productId) {
+              await Product.updateOne(
+                { _id: item.productId, tenantId: existing.tenantId },
+                { $inc: { stockQuantity: Number(item.quantity) || 0 } }
+              );
+            } else if (item.itemName) {
+              await Product.updateOne(
+                { name: { $regex: new RegExp(`^${item.itemName.trim()}$`, 'i') }, tenantId: existing.tenantId },
+                { $inc: { stockQuantity: Number(item.quantity) || 0 } }
+              );
+            }
+          }
+        } catch (stockErr) {
+          console.warn('Could not increment stock on PO status change:', stockErr.message);
+        }
+      }
+
+      return res.status(200).json({ success: true, message: 'Purchase order updated successfully', data: updated });
+    }
+
+    const idx = memoryPurchases.findIndex((p) => p._id === id);
+    if (idx === -1) {
+      return res.status(404).json({ success: false, error: 'Purchase order not found.' });
+    }
+    const memPO = { ...memoryPurchases[idx], ...req.body };
+    memoryPurchases[idx] = memPO;
+    res.status(200).json({ success: true, message: 'Purchase order updated', data: memPO });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/purchases/:id', verifyManager, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const tenantId = req.user?.role === 'superadmin' ? (req.query.shopId || null) : (req.user?.tenantId || req.tenantId || null);
+    const filter = { _id: id };
+    if (tenantId) filter.tenantId = tenantId;
+
+    if (mongoose.connection.readyState === 1) {
+      const deleted = await Purchase.findOneAndDelete(filter);
+      if (!deleted) {
+        return res.status(404).json({ success: false, error: 'Purchase order not found.' });
+      }
+      return res.status(200).json({ success: true, message: 'Purchase order deleted successfully' });
+    }
+
+    const idx = memoryPurchases.findIndex((p) => p._id === id);
+    if (idx !== -1) {
+      memoryPurchases.splice(idx, 1);
+    }
+    res.status(200).json({ success: true, message: 'Purchase order deleted successfully' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/wastages', verifyManager, async (req, res, next) => {
+  try {
+    let list = [];
+    if (mongoose.connection.readyState === 1) {
+      list = await Wastage.find().sort({ date: -1 });
+    } else {
+      list = [...memoryWastages];
+    }
+    res.status(200).json({ success: true, data: list });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/wastages', verifyManager, async (req, res, next) => {
+  try {
+    const { productName, quantity, reason, estimatedCost, notes } = req.body;
+    if (!productName || !quantity) {
+      return res.status(400).json({ success: false, error: 'Product name and quantity required' });
+    }
+
+    const newWastage = {
+      productName: productName.trim(),
+      quantity: Number(quantity),
+      reason: reason || 'damaged',
+      estimatedCost: Number(estimatedCost) || 0,
+      notes: notes || '',
+      recordedBy: req.user?.name || 'Manager',
+      date: new Date(),
+    };
+
+    let created;
+    if (mongoose.connection.readyState === 1) {
+      created = await Wastage.create(newWastage);
+
+      // Auto-deduct stock for this product
+      const product = await Product.findOne({ name: productName });
+      if (product && product.trackStock) {
+        const prevStock = product.stockQuantity;
+        product.stockQuantity = Math.max(0, product.stockQuantity - Number(quantity));
+        product.stockHistory.push({
+          type: 'wasted',
+          quantity: Number(quantity),
+          previousStock: prevStock,
+          newStock: product.stockQuantity,
+          reason: `Wastage logged: ${reason} (${notes})`,
+          staff: req.user?.name || 'Manager',
+          createdAt: new Date(),
+        });
+        await product.save();
+      }
+    } else {
+      created = { _id: `wst_${Date.now()}`, ...newWastage };
+      memoryWastages.unshift(created);
+    }
+
+    res.status(201).json({ success: true, message: 'Wastage recorded and stock deducted', data: created });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// =========================================================================
+// 8. ORDER REFUND & CANCELLATION ACTIONS
+// =========================================================================
+router.post('/orders/:id/cancel', verifyManager, checkPermission('canApproveRefunds'), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { reason = 'Order cancelled by manager' } = req.body;
+
+    let order = null;
+    if (mongoose.connection.readyState === 1) {
+      order = await Order.findOne({ $or: [{ _id: id }, { orderNumber: id }] });
+    } else {
+      order = memoryOrders.find((o) => o._id === id || o.orderNumber === id);
+    }
+
+    if (!order) {
+      return res.status(404).json({ success: false, error: 'Order not found' });
+    }
+
+    // Manager approval limit check
+    const maxRefund = Number(req.user?.rawPermissions?.maxRefundLimit || 2500);
+    const orderTotal = Number(order.total || 0);
+
+    if (req.user?.role !== 'admin' && orderTotal > maxRefund) {
+      await logActivity(req, 'REFUND_REJECTED_LIMIT', 'Order', `Refund exceeded limit for order ${order.orderNumber} (₹${orderTotal} > limit ₹${maxRefund})`, {
+        targetId: String(order._id || order.orderNumber),
+        targetName: order.orderNumber,
+        outcome: 'DENIED',
+        metadata: { orderTotal, maxRefund },
+      });
+      return res.status(403).json({
+        success: false,
+        error: `Order total of ₹${orderTotal} exceeds your manager refund approval limit of ₹${maxRefund}. Super Admin approval is required.`,
+      });
+    }
+
+    if (mongoose.connection.readyState === 1) {
+      order.paymentStatus = 'CANCELLED';
+      order.orderStatus = 'CANCELLED';
+      order.notes = (order.notes ? order.notes + ' | ' : '') + `Cancelled: ${reason} (by ${req.user?.name || 'Manager'})`;
+      await order.save();
+
+      // Reverse stock if tracked
+      for (const it of order.items || []) {
+        const prod = await Product.findOne({ name: it.name });
+        if (prod && prod.trackStock) {
+          const prev = prod.stockQuantity;
+          prod.stockQuantity += it.quantity;
+          prod.stockHistory.push({
+            type: 'restocked',
+            quantity: it.quantity,
+            previousStock: prev,
+            newStock: prod.stockQuantity,
+            reason: `Order ${order.orderNumber} cancelled - stock restored`,
+            staff: req.user?.name || 'Manager',
+            createdAt: new Date(),
+          });
+          await prod.save();
+        }
+      }
+    } else {
+      order.paymentStatus = 'CANCELLED';
+      order.orderStatus = 'CANCELLED';
+    }
+
+    await logActivity(req, 'ORDER_CANCELLED', 'Order', `Order ${order.orderNumber} cancelled & refunded (₹${orderTotal}). Reason: ${reason}`, {
+      targetId: String(order._id || order.orderNumber),
+      targetName: order.orderNumber,
+      metadata: { orderTotal, reason, refundedBy: req.user?.name },
+    });
+
+    res.status(200).json({ success: true, message: 'Order cancelled and stock restored successfully', data: order });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// =========================================================================
+// 9. NOTIFICATIONS & ALERTS
+// =========================================================================
+router.get('/notifications', verifyManager, async (req, res, next) => {
+  try {
+    let products = [];
+    let orders = [];
+    if (mongoose.connection.readyState === 1) {
+      products = await Product.find();
+      orders = await Order.find().sort({ createdAt: -1 }).limit(50);
+    } else {
+      products = [...memoryProducts];
+      orders = [...memoryOrders];
+    }
+
+    const notifications = [];
+
+    // 1. Low stock alerts
+    products.forEach((p) => {
+      if (p.isAvailable === false || (p.trackStock && p.stockQuantity === 0)) {
+        notifications.push({
+          id: `out_${p._id}`,
+          type: 'danger',
+          title: 'Product Out of Stock',
+          message: `${p.name} is currently out of stock. Immediate refill required.`,
+          time: 'Active now',
+        });
+      } else if (p.trackStock && p.stockQuantity <= (p.lowStockAlert || 10)) {
+        notifications.push({
+          id: `low_${p._id}`,
+          type: 'warning',
+          title: 'Low Stock Alert',
+          message: `${p.name} has only ${p.stockQuantity} portions remaining (threshold: ${p.lowStockAlert}).`,
+          time: 'Active now',
+        });
+      }
+    });
+
+    // 2. High value discounts
+    orders.forEach((o) => {
+      if (o.discountPercent >= 15 || o.discount >= 100) {
+        notifications.push({
+          id: `disc_${o.orderNumber}`,
+          type: 'info',
+          title: 'High-Value Discount Given',
+          message: `Order ${o.orderNumber} was given a ₹${o.discount} (${o.discountPercent}%) discount.`,
+          time: new Date(o.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        });
+      }
+    });
+
+    res.status(200).json({ success: true, data: notifications });
+  } catch (error) {
+    next(error);
+  }
+});
+
+export default router;

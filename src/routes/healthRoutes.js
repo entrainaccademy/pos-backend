@@ -9,7 +9,7 @@ router.get('/', (req, res) => {
 
   res.status(200).json({
     status: 'ok',
-    service: 'dessert-shop-pos-backend',
+    service: 'pos-backend',
     database: isDbConnected ? 'connected' : 'disconnected (memory-fallback active)',
     storageMode: isDbConnected ? 'mongodb-atlas' : 'in-memory-fallback',
     uptimeSeconds: Math.floor(process.uptime()),

@@ -1,0 +1,255 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
+import { PERMISSIONS } from './permissions.js';
+
+export const tenantStorage = new AsyncLocalStorage();
+
+/**
+ * Normalizes a shop ID into the official tenant database name.
+ * Example: 'labanwala' -> 'tenant_labanwala'
+ *          'Cobolt' -> 'tenant_cobolt'
+ *          'tenant_shop_003' -> 'tenant_shop_003'
+ */
+export function getTenantDbName(shopId) {
+  if (!shopId) return 'platform_master';
+  const clean = String(shopId).toLowerCase().trim().replace(/[^a-z0-9_-]/g, '_');
+  return clean.startsWith('tenant_') ? clean : `tenant_${clean}`;
+}
+
+/**
+ * Gets a Mongoose Connection for a specific tenant database.
+ * Reuses the existing cluster TCP connection pool via useDb().
+ */
+export function getTenantDb(tenantId) {
+  if (!tenantId || tenantId === 'platform_master' || tenantId === 'master' || tenantId === 'platform') {
+    return mongoose.connection.useDb('platform_master', { useCache: true });
+  }
+  const dbName = getTenantDbName(tenantId);
+  return mongoose.connection.useDb(dbName, { useCache: true });
+}
+
+/**
+ * Gets the primary platform_master database connection.
+ */
+export function getMasterDb() {
+  return mongoose.connection.useDb('platform_master', { useCache: true });
+}
+
+/**
+ * Gets or compiles a Mongoose model bound to a specific tenant's database.
+ */
+export function getTenantModel(tenantId, modelName, schema) {
+  const db = getTenantDb(tenantId);
+  if (db.models[modelName]) {
+    return db.models[modelName];
+  }
+  if (!schema) {
+    throw new Error(`Schema must be provided to compile model [${modelName}] on tenant database [${db.name}]`);
+  }
+  return db.model(modelName, schema);
+}
+
+/**
+ * Gets or compiles a Mongoose model bound to the platform_master database.
+ */
+export function getMasterModel(modelName, schema) {
+  const db = getMasterDb();
+  if (db.models[modelName]) {
+    return db.models[modelName];
+  }
+  if (!schema) {
+    throw new Error(`Schema must be provided to compile model [${modelName}] on platform_master`);
+  }
+  return db.model(modelName, schema);
+}
+
+/**
+ * Creates a dynamic tenant-aware Proxy for a Mongoose Model.
+ * Automatically resolves the active tenant database from AsyncLocalStorage,
+ * fallback request context, or platform_master.
+ */
+export function createTenantModelProxy(modelName, schema) {
+  return new Proxy(function () {}, {
+    get(target, prop, receiver) {
+      const store = tenantStorage.getStore();
+      const tenantId = store?.tenantId;
+      const model = getTenantModel(tenantId, modelName, schema);
+      const val = Reflect.get(model, prop, receiver);
+      if (typeof val === 'function') {
+        return val.bind(model);
+      }
+      return val;
+    },
+    construct(target, args) {
+      const store = tenantStorage.getStore();
+      const tenantId = store?.tenantId;
+      const model = getTenantModel(tenantId, modelName, schema);
+      return new model(...args);
+    },
+    apply(target, thisArg, args) {
+      const store = tenantStorage.getStore();
+      const tenantId = store?.tenantId;
+      const model = getTenantModel(tenantId, modelName, schema);
+      return Reflect.apply(model, thisArg, args);
+    },
+  });
+}
+
+/**
+ * Fully provisions a brand-new MongoDB database for a new tenant shop.
+ * Automatically creates the database, initializes all required collections,
+ * applies compound indexes, and sets up default settings and initial shop admin.
+ */
+export async function provisionTenantDatabase(shopId, shopData, adminData) {
+  const cleanShopId = String(shopId).toLowerCase().trim().replace(/[^a-z0-9_-]/g, '_');
+  const tenantDbName = getTenantDbName(cleanShopId);
+  const tenantDb = mongoose.connection.useDb(tenantDbName, { useCache: true });
+
+  console.log(`[TENANT_PROVISION] Initializing fresh database [${tenantDbName}] in cluster...`);
+
+  // 1. Ensure required collections exist in the tenant database
+  const requiredCollections = [
+    'settings',
+    'users',
+    'products',
+    'orders',
+    'staff',
+    'expenses',
+    'purchases',
+    'wastage',
+    'shifts',
+    'attendance',
+    'activitylogs',
+  ];
+
+  const existingCollectionsCursor = await tenantDb.db.listCollections();
+  const existingColls = (await existingCollectionsCursor.toArray()).map((c) => c.name);
+
+  for (const collName of requiredCollections) {
+    if (!existingColls.includes(collName)) {
+      try {
+        await tenantDb.db.createCollection(collName);
+        console.log(`[TENANT_PROVISION] Created collection [${collName}] in [${tenantDbName}]`);
+      } catch (collErr) {
+        // If collection already exists concurrently, continue
+        if (!collErr.message.includes('already exists')) {
+          console.warn(`[TENANT_PROVISION] Note on createCollection [${collName}]:`, collErr.message);
+        }
+      }
+    }
+  }
+
+  // 2. Initialize Indexes in the tenant database
+  try {
+    await tenantDb.db.collection('products').createIndexes([
+      { key: { category: 1, isAvailable: 1 }, name: 'cat_avail_idx' },
+      { key: { name: 1 }, name: 'name_idx' },
+      { key: { sku: 1 }, name: 'sku_idx', sparse: true },
+    ]);
+
+    await tenantDb.db.collection('orders').createIndexes([
+      { key: { orderNumber: 1 }, name: 'order_num_idx', unique: true },
+      { key: { createdAt: -1 }, name: 'created_at_idx' },
+      { key: { paymentStatus: 1 }, name: 'pay_status_idx' },
+    ]);
+
+    await tenantDb.db.collection('users').createIndexes([
+      { key: { email: 1 }, name: 'email_idx', unique: true },
+      { key: { role: 1 }, name: 'role_idx' },
+    ]);
+
+    await tenantDb.db.collection('staff').createIndexes([
+      { key: { staffId: 1 }, name: 'staff_id_idx', unique: true },
+    ]);
+
+    await tenantDb.db.collection('expenses').createIndexes([
+      { key: { date: -1 }, name: 'expense_date_idx' },
+    ]);
+
+    await tenantDb.db.collection('purchases').createIndexes([
+      { key: { purchaseDate: -1 }, name: 'purchase_date_idx' },
+    ]);
+
+    await tenantDb.db.collection('wastage').createIndexes([
+      { key: { date: -1 }, name: 'wastage_date_idx' },
+    ]);
+
+    await tenantDb.db.collection('shifts').createIndexes([
+      { key: { status: 1, startTime: -1 }, name: 'shift_status_idx' },
+    ]);
+
+    await tenantDb.db.collection('attendance').createIndexes([
+      { key: { date: -1, staffId: 1 }, name: 'att_date_staff_idx' },
+    ]);
+
+    await tenantDb.db.collection('activitylogs').createIndexes([
+      { key: { timestamp: -1 }, name: 'log_time_idx' },
+    ]);
+  } catch (idxErr) {
+    console.warn('[TENANT_PROVISION] Index creation note:', idxErr.message);
+  }
+
+  // 3. Create Default Shop Setting in the tenant database
+  const defaultSettingDoc = {
+    tenantId: cleanShopId,
+    businessName: (shopData.name || 'NexPOS').trim(),
+    branch: (shopData.branch || 'Main Branch').trim(),
+    address: (shopData.address || '').trim(),
+    phone: (shopData.phone || '').trim(),
+    email: (shopData.email || adminData.email || '').trim().toLowerCase(),
+    gstin: (shopData.gstin || '').trim(),
+    gstEnabled: Boolean(shopData.gstin && shopData.gstin.trim()),
+    gstRate: 5,
+    taxPricingType: 'exclusive',
+    receiptFooter: `Thank you for visiting ${(shopData.name || 'our shop').trim()}! Please visit again.`,
+    paperSize: '80mm',
+    currency: 'INR',
+    currencySymbol: '₹',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  await tenantDb.db.collection('settings').updateOne(
+    { tenantId: cleanShopId },
+    { $set: defaultSettingDoc },
+    { upsert: true }
+  );
+
+  // 4. Create Initial Shop Admin User in the tenant database
+  const hashedPassword = adminData.password && adminData.password.startsWith('$2')
+    ? adminData.password
+    : await bcrypt.hash(adminData.password || 'Admin@1234', 10);
+
+  const adminUserDoc = {
+    name: (adminData.name || 'Shop Administrator').trim(),
+    email: adminData.email.trim().toLowerCase(),
+    password: hashedPassword,
+    role: 'shopadmin',
+    tenantId: cleanShopId,
+    shopName: (shopData.name || '').trim(),
+    branch: (shopData.branch || 'Main Branch').trim(),
+    phone: (shopData.phone || adminData.phone || '').trim(),
+    status: 'active',
+    permissions: Object.values(PERMISSIONS).filter(
+      (p) => !p.startsWith('platform:') && !p.startsWith('shops:')
+    ),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  const userRes = await tenantDb.db.collection('users').updateOne(
+    { email: adminUserDoc.email },
+    { $set: adminUserDoc },
+    { upsert: true }
+  );
+
+  console.log(`[TENANT_PROVISION] ✓ Successfully provisioned database [${tenantDbName}] with clean collections and Shop Admin [${adminUserDoc.email}]`);
+
+  return {
+    databaseName: tenantDbName,
+    shopId: cleanShopId,
+    adminUser: adminUserDoc,
+    settings: defaultSettingDoc,
+  };
+}

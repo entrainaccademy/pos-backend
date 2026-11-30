@@ -1,12 +1,18 @@
 import mongoose from 'mongoose';
 import { orderItemSchema } from './OrderItem.js';
+import { createTenantModelProxy } from '../config/tenantDbManager.js';
 
 const orderSchema = new mongoose.Schema(
   {
+    tenantId: {
+      type: String,
+      required: [true, 'Tenant ID is required'],
+      default: 'shop_laban_01',
+      index: true,
+    },
     orderNumber: {
       type: String,
       required: [true, 'Order number is required'],
-      unique: true,
       trim: true,
       uppercase: true,
     },
@@ -61,6 +67,27 @@ const orderSchema = new mongoose.Schema(
       type: Number,
       default: 5,
     },
+    taxPricingType: {
+      type: String,
+      enum: ['exclusive', 'inclusive'],
+      default: 'exclusive',
+    },
+    gstEnabled: {
+      type: Boolean,
+      default: true,
+    },
+    stockDeducted: {
+      type: Boolean,
+      default: false,
+    },
+    billingDetails: {
+      businessName: { type: String, default: 'NexPOS' },
+      address: { type: String, default: '' },
+      phone: { type: String, default: '' },
+      gstin: { type: String, default: '' },
+      receiptFooter: { type: String, default: '' },
+      paperSize: { type: String, default: '80mm' },
+    },
     total: {
       type: Number,
       required: [true, 'Total is required'],
@@ -103,22 +130,28 @@ const orderSchema = new mongoose.Schema(
   }
 );
 
-// Helper to generate a sequential unique order number & pickup token
-orderSchema.statics.generateNextIdentifiers = async function () {
+// Compound indexes for multi-tenant querying & performance
+orderSchema.index({ tenantId: 1, orderNumber: 1 }, { unique: true });
+orderSchema.index({ tenantId: 1, createdAt: -1 });
+orderSchema.index({ tenantId: 1, paymentStatus: 1 });
+
+// Helper to generate a sequential unique order number & pickup token per tenant
+orderSchema.statics.generateNextIdentifiers = async function (tenantId = 'shop_laban_01') {
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
 
   const todayCount = await this.countDocuments({
+    tenantId,
     createdAt: { $gte: startOfDay },
   });
 
   const nextSeq = todayCount + 1;
-  const totalCount = await this.countDocuments();
+  const totalCount = await this.countDocuments({ tenantId });
   let candidateNum = 1000 + totalCount + 1;
   let orderNumber = `LBN-${candidateNum}`;
 
-  // Ensure unique order number without collisions
-  while (await this.exists({ orderNumber })) {
+  // Ensure unique order number without collisions within this tenant
+  while (await this.exists({ tenantId, orderNumber })) {
     candidateNum += 1;
     orderNumber = `LBN-${candidateNum}`;
   }
@@ -128,5 +161,6 @@ orderSchema.statics.generateNextIdentifiers = async function () {
   return { orderNumber, pickupToken };
 };
 
-const Order = mongoose.model('Order', orderSchema);
+export { orderSchema };
+const Order = createTenantModelProxy('Order', orderSchema);
 export default Order;

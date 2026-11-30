@@ -1,12 +1,64 @@
 import express from 'express';
 import mongoose from 'mongoose';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import Order from '../models/Order.js';
+import { getEffectiveSettings } from './settingRoutes.js';
+import { deductStockForOrder } from './productRoutes.js';
+import { decodeAuthToken } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-// Fallback in-memory order store when MongoDB connection is not yet ready or IP is unwhitelisted
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DATA_DIR = path.resolve(__dirname, '../../data');
+const ORDERS_CACHE_FILE = path.join(DATA_DIR, 'orders_cache.json');
+
+// Persistent and memory order store
 export const memoryOrders = [];
 let memoryOrderSeq = 0;
+
+function ensureDataDir() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+  } catch (err) {
+    console.warn('[ORDER_CACHE] Failed to ensure data directory:', err.message);
+  }
+}
+
+export function saveOrdersToDisk() {
+  try {
+    ensureDataDir();
+    fs.writeFileSync(ORDERS_CACHE_FILE, JSON.stringify(memoryOrders.slice(0, 500), null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('[ORDER_CACHE] Failed to save orders to disk:', err.message);
+  }
+}
+
+export function loadOrdersFromDisk() {
+  try {
+    ensureDataDir();
+    if (fs.existsSync(ORDERS_CACHE_FILE)) {
+      const raw = fs.readFileSync(ORDERS_CACHE_FILE, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        memoryOrders.length = 0;
+        memoryOrders.push(...parsed);
+        memoryOrderSeq = memoryOrders.length;
+        console.log(`[ORDER_CACHE] Loaded ${memoryOrders.length} orders from disk cache.`);
+        return;
+      }
+    }
+  } catch (err) {
+    console.warn('[ORDER_CACHE] Error loading orders from disk:', err.message);
+  }
+}
+
+// Immediately load disk cache on module initialization
+loadOrdersFromDisk();
 
 // POST /api/orders - Create an order after cashier confirms payment
 router.post('/', async (req, res, next) => {
@@ -15,6 +67,7 @@ router.post('/', async (req, res, next) => {
       serviceType,
       tableNumber,
       items,
+      cartItems,
       subtotal,
       discount = 0,
       discountPercent = 0,
@@ -34,8 +87,9 @@ router.post('/', async (req, res, next) => {
       });
     }
 
-    // 2. Validate items array
-    if (!Array.isArray(items) || items.length === 0) {
+    // 2. Validate items array (support items or cartItems)
+    const rawItems = Array.isArray(items) ? items : (Array.isArray(cartItems) ? cartItems : []);
+    if (rawItems.length === 0) {
       return res.status(400).json({
         success: false,
         error: 'Order must contain at least one item.',
@@ -46,8 +100,8 @@ router.post('/', async (req, res, next) => {
     const sanitizedItems = [];
     let calculatedSubtotal = 0;
 
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
+    for (let i = 0; i < rawItems.length; i++) {
+      const it = rawItems[i];
       if (!it.name || typeof it.name !== 'string') {
         return res.status(400).json({
           success: false,
@@ -92,19 +146,53 @@ router.post('/', async (req, res, next) => {
       });
     }
 
-    // 4. Calculate / verify financials
+    // 4. Derive tenant scope & load store settings for billing details and tax rules
+    const authUser = decodeAuthToken(req);
+    const orderTenantId = authUser?.tenantId || req.body.tenantId || 'shop_laban_01';
+
+    const settings = await getEffectiveSettings(orderTenantId);
+    const gstEnabled = settings.gstEnabled !== false;
+    const gstRate = Number(settings.gstRate ?? 5);
+    const taxPricingType = settings.taxPricingType || 'exclusive';
+    const billingDetails = {
+      businessName: settings.businessName || 'NexPOS',
+      address: settings.address || '',
+      phone: settings.phone || '',
+      gstin: settings.gstin || '',
+      receiptFooter: settings.receiptFooter || '',
+      paperSize: settings.paperSize || '80mm',
+    };
+
+    // Calculate / verify financials
     const validatedSubtotal = Number(subtotal) || calculatedSubtotal;
     const validatedDiscount = Math.min(Number(discount) || 0, validatedSubtotal);
     const taxable = Math.max(0, validatedSubtotal - validatedDiscount);
-    const calculatedTax = Math.round(taxable * 0.05 * 100) / 100;
+
+    let calculatedTax = 0;
+    let expectedTotal = taxable;
+
+    if (gstEnabled && gstRate > 0) {
+      if (taxPricingType === 'inclusive') {
+        // Item price includes GST: Tax = Taxable - (Taxable / (1 + Rate))
+        const baseAmount = taxable / (1 + gstRate / 100);
+        calculatedTax = Math.round((taxable - baseAmount) * 100) / 100;
+        expectedTotal = taxable;
+      } else {
+        // Exclusive: Tax = Taxable * Rate
+        calculatedTax = Math.round(taxable * (gstRate / 100) * 100) / 100;
+        expectedTotal = Math.round((taxable + calculatedTax) * 100) / 100;
+      }
+    }
+
     const validatedTax = tax !== undefined ? Number(tax) : calculatedTax;
-    const validatedTotal = total !== undefined ? Math.round(Number(total)) : Math.round(taxable + calculatedTax);
+    const validatedTotal = total !== undefined ? Math.round(Number(total)) : Math.round(expectedTotal);
 
     // 5. If MongoDB is connected, save to MongoDB
     if (mongoose.connection.readyState === 1) {
-      const { orderNumber, pickupToken } = await Order.generateNextIdentifiers();
+      const { orderNumber, pickupToken } = await Order.generateNextIdentifiers(orderTenantId);
 
       const newOrder = new Order({
+        tenantId: orderTenantId,
         orderNumber,
         pickupToken,
         serviceType,
@@ -114,17 +202,29 @@ router.post('/', async (req, res, next) => {
         discount: validatedDiscount,
         discountPercent: Number(discountPercent) || 0,
         tax: validatedTax,
-        taxRate: 5,
+        taxRate: gstEnabled ? gstRate : 0,
+        taxPricingType,
+        gstEnabled,
+        stockDeducted: true,
+        billingDetails,
         total: validatedTotal,
         paymentMethod,
-        paymentStatus: 'PAID', // Cashier counter confirmed
-        orderStatus: 'CONFIRMED',
+        paymentStatus: req.body.paymentStatus || 'PAID',
+        orderStatus: req.body.orderStatus || 'CONFIRMED',
         cashTendered: paymentMethod === 'Cash' && cashTendered ? Number(cashTendered) : null,
         changeDue: paymentMethod === 'Cash' && changeDue !== undefined ? Number(changeDue) : null,
         kitchenNotes: kitchenNotes ? String(kitchenNotes).trim() : '',
       });
 
       const savedOrder = await newOrder.save();
+
+      // Deduct stock idempotently for tracked items
+      await deductStockForOrder(sanitizedItems, orderNumber, orderTenantId);
+
+      // Keep in-memory store and disk cache in sync with newly created MongoDB orders
+      const orderPlain = savedOrder.toObject ? savedOrder.toObject() : savedOrder;
+      memoryOrders.unshift(orderPlain);
+      saveOrdersToDisk();
 
       return res.status(201).json({
         success: true,
@@ -141,6 +241,7 @@ router.post('/', async (req, res, next) => {
 
     const memoryOrder = {
       _id: `mem_ord_${Date.now()}`,
+      tenantId: orderTenantId,
       orderNumber,
       pickupToken,
       serviceType,
@@ -150,11 +251,15 @@ router.post('/', async (req, res, next) => {
       discount: validatedDiscount,
       discountPercent: Number(discountPercent) || 0,
       tax: validatedTax,
-      taxRate: 5,
+      taxRate: gstEnabled ? gstRate : 0,
+      taxPricingType,
+      gstEnabled,
+      stockDeducted: true,
+      billingDetails,
       total: validatedTotal,
       paymentMethod,
-      paymentStatus: 'PAID',
-      orderStatus: 'CONFIRMED',
+      paymentStatus: req.body.paymentStatus || 'PAID',
+      orderStatus: req.body.orderStatus || 'CONFIRMED',
       cashTendered: paymentMethod === 'Cash' && cashTendered ? Number(cashTendered) : null,
       changeDue: paymentMethod === 'Cash' && changeDue !== undefined ? Number(changeDue) : null,
       kitchenNotes: kitchenNotes ? String(kitchenNotes).trim() : '',
@@ -163,6 +268,10 @@ router.post('/', async (req, res, next) => {
     };
 
     memoryOrders.unshift(memoryOrder);
+    saveOrdersToDisk();
+
+    // Deduct stock idempotently for tracked items in memory
+    await deductStockForOrder(sanitizedItems, orderNumber, orderTenantId);
 
     res.status(201).json({
       success: true,
@@ -181,8 +290,18 @@ router.get('/', async (req, res, next) => {
     const { date, startDate, endDate, status, serviceType, search } = req.query;
     const limit = Math.min(Number(req.query.limit) || 100, 500);
 
+    const authUser = decodeAuthToken(req);
+    const queryTenantId =
+      authUser?.role === 'superadmin'
+        ? (req.query.shopId || null)
+        : (authUser?.tenantId || req.tenantId || null);
+
     if (mongoose.connection.readyState === 1) {
       const query = {};
+
+      if (queryTenantId && queryTenantId !== 'all') {
+        query.tenantId = queryTenantId;
+      }
 
       // 1. Date Filtering (exact date or range)
       if (date) {
@@ -223,8 +342,14 @@ router.get('/', async (req, res, next) => {
       });
     }
 
-    // In-memory fallback
+    // In-memory / cache fallback (offline mode only)
     let filtered = [...memoryOrders];
+
+    if (queryTenantId && queryTenantId !== 'all') {
+      filtered = filtered.filter(
+        (o) => String(o.tenantId) === String(queryTenantId)
+      );
+    }
 
     if (date) {
       filtered = filtered.filter((o) => {
@@ -274,13 +399,19 @@ router.get('/', async (req, res, next) => {
 router.get('/:orderNumber', async (req, res, next) => {
   try {
     const orderNum = req.params.orderNumber.trim().toUpperCase();
+    const authUser = decodeAuthToken(req);
+    const queryTenantId =
+      authUser?.role === 'superadmin'
+        ? (req.query.shopId || null)
+        : (authUser?.tenantId || req.tenantId || null);
+    const tenantFilter = queryTenantId ? { tenantId: queryTenantId } : {};
 
     if (mongoose.connection.readyState === 1) {
-      const order = await Order.findOne({ orderNumber: orderNum });
+      const order = await Order.findOne({ orderNumber: orderNum, ...tenantFilter });
       if (!order) {
         return res.status(404).json({
           success: false,
-          error: `Order with number "${orderNum}" was not found.`,
+          error: `Order with number "${orderNum}" was not found in this shop.`,
         });
       }
       return res.status(200).json({
@@ -291,7 +422,11 @@ router.get('/:orderNumber', async (req, res, next) => {
     }
 
     // In-memory lookup
-    const order = memoryOrders.find((o) => o.orderNumber === orderNum);
+    const order = memoryOrders.find(
+      (o) =>
+        o.orderNumber === orderNum &&
+        (!queryTenantId || String(o.tenantId) === String(queryTenantId))
+    );
     if (!order) {
       return res.status(404).json({
         success: false,
