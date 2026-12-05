@@ -2,7 +2,7 @@ import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import User, { MasterUser, memoryUsers } from '../models/User.js';
 import Admin from '../models/Admin.js';
-import { PERMISSIONS, resolveUserPermissions } from '../config/permissions.js';
+import { PERMISSIONS, PLATFORM_ONLY_PERMISSIONS, resolveUserPermissions } from '../config/permissions.js';
 import { getTenantDb, tenantStorage } from '../config/tenantDbManager.js';
 
 /**
@@ -44,7 +44,7 @@ export const decodeAuthToken = (req) => {
       tenantId: 'shop_laban_01',
       branch: 'Main Branch - Indiranagar',
       status: 'active',
-      permissions: Object.values(PERMISSIONS),
+      permissions: resolveUserPermissions({ role }),
     };
   }
 
@@ -73,7 +73,7 @@ export const decodeAuthToken = (req) => {
       tenantId: 'shop_laban_01',
       branch: 'Main Branch - Indiranagar',
       status: 'active',
-      permissions: Object.values(PERMISSIONS),
+      permissions: resolveUserPermissions({ role }),
     };
   }
 };
@@ -89,7 +89,7 @@ export async function getLiveUser(decoded) {
     return {
       ...decoded,
       status: 'active',
-      permissions: decoded.permissions || Object.values(PERMISSIONS),
+      permissions: resolveUserPermissions(decoded),
     };
   }
 
@@ -129,8 +129,10 @@ export async function getLiveUser(decoded) {
       tenantId: dbUser.tenantId || decoded.tenantId || null,
       shopName: dbUser.shopName || decoded.shopName || null,
       name: dbUser.name || decoded.name,
+      avatar: dbUser.avatar || '',
       branch: dbUser.branch || decoded.branch,
       status: dbUser.status || 'active',
+      sessionId: decoded.sessionId || null,
       permissions,
       rawPermissions: dbUser.permissions || {},
     };
@@ -150,8 +152,10 @@ export async function getLiveUser(decoded) {
         tenantId: memUser.tenantId || decoded.tenantId || null,
         shopName: memUser.shopName || decoded.shopName || null,
         name: memUser.name || decoded.name,
+        avatar: memUser.avatar || '',
         branch: memUser.branch || decoded.branch,
         status: memUser.status || 'active',
+        sessionId: decoded.sessionId || null,
         permissions,
         rawPermissions: memUser.permissions || {},
       };
@@ -165,6 +169,8 @@ export async function getLiveUser(decoded) {
 
   return {
     ...decoded,
+    avatar: decoded.avatar || '',
+    sessionId: decoded.sessionId || null,
     tenantId: decoded.tenantId || null,
     status: decoded.status || 'active',
     permissions,
@@ -263,8 +269,12 @@ export const requirePermission = (permissionKey) => {
         });
       }
 
-      // Super Admin has all permissions
-      if (user.role === 'admin') {
+      // Super Admin and legacy Admin have all permissions; Shop Admin has all non-platform shop permissions
+      const normalizedRole = String(user.role || '').toLowerCase();
+      if (normalizedRole === 'admin' || normalizedRole === 'superadmin') {
+        return next();
+      }
+      if (normalizedRole === 'shopadmin' && !PLATFORM_ONLY_PERMISSIONS.includes(permissionKey)) {
         return next();
       }
 

@@ -4,15 +4,18 @@ import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import Staff from '../models/Staff.js';
 import User from '../models/User.js';
-import Attendance from '../models/Attendance.js';
+import Attendance, { memoryAttendance } from '../models/Attendance.js';
 import Expense from '../models/Expense.js';
 import Shift from '../models/Shift.js';
 import Purchase from '../models/Purchase.js';
 import Wastage from '../models/Wastage.js';
+import { Supplier, PurchaseReturn, StockTransfer } from '../models/InventoryMasterData.js';
 import { verifyManager, checkPermission } from '../middleware/authMiddleware.js';
+import { tenantStorage } from '../config/tenantDbManager.js';
 import { logActivity } from '../models/ActivityLog.js';
 import { memoryOrders } from './orderRoutes.js';
 import { memoryProducts } from './productRoutes.js';
+import { restoreOrderStock, InventoryValidationError } from '../services/inventoryService.js';
 
 const router = express.Router();
 
@@ -39,159 +42,18 @@ function getKolkataDateKey(dateInput = new Date()) {
   }
 }
 
-// In-memory fallback stores when MongoDB is disconnected
-export let memoryStaff = [
-  {
-    _id: 'stf_01',
-    staffId: 'STF-101',
-    name: 'Rahul Sharma',
-    phone: '+91 98765 11223',
-    email: 'rahul@nexpos.com',
-    role: 'Head Cashier',
-    salary: 22000,
-    status: 'active',
-    assignedShift: 'Morning (8am-4pm)',
-    branch: 'Main Branch - Indiranagar',
-    joiningDate: '2026-01-15T00:00:00.000Z',
-  },
-  {
-    _id: 'stf_02',
-    staffId: 'STF-102',
-    name: 'Priya Nair',
-    phone: '+91 98765 44556',
-    email: 'priya@nexpos.com',
-    role: 'Barista & Dessert Specialist',
-    salary: 20000,
-    status: 'active',
-    assignedShift: 'Evening (4pm-12am)',
-    branch: 'Main Branch - Indiranagar',
-    joiningDate: '2026-02-01T00:00:00.000Z',
-  },
-  {
-    _id: 'stf_03',
-    staffId: 'STF-103',
-    name: 'Arjun Das',
-    phone: '+91 98765 77889',
-    email: 'arjun@nexpos.com',
-    role: 'Kitchen Helper',
-    salary: 16000,
-    status: 'active',
-    assignedShift: 'Morning (8am-4pm)',
-    branch: 'Main Branch - Indiranagar',
-    joiningDate: '2026-03-10T00:00:00.000Z',
-  },
-];
+// In-memory fallback stores when MongoDB is disconnected (starts clean with no dummy data)
+export let memoryStaff = [];
 
-export let memoryAttendance = [
-  {
-    _id: 'att_01',
-    staffId: 'STF-101',
-    staffName: 'Rahul Sharma',
-    date: getKolkataDateKey(),
-    clockIn: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
-    clockOut: null,
-    workingHours: 4,
-    status: 'Present',
-    notes: 'On duty counter',
-    recordedBy: 'Manager',
-  },
-  {
-    _id: 'att_02',
-    staffId: 'STF-102',
-    staffName: 'Priya Nair',
-    date: getKolkataDateKey(),
-    clockIn: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(),
-    clockOut: null,
-    workingHours: 1,
-    status: 'Present',
-    notes: 'Dessert counter',
-    recordedBy: 'Manager',
-  },
-];
+export { memoryAttendance };
 
-export let memoryExpenses = [
-  {
-    _id: 'exp_01',
-    title: 'Daily Fresh Dairy & Cream Supplies',
-    category: 'Raw Materials',
-    amount: 1450,
-    paymentMethod: 'UPI',
-    date: new Date().toISOString(),
-    notes: '20L full cream milk & cream for laban and mousse',
-    status: 'Approved',
-    recordedBy: 'Manager',
-    branch: 'Main Branch - Indiranagar',
-  },
-  {
-    _id: 'exp_02',
-    title: 'Takeaway Dessert Boxes & Bags',
-    category: 'Packaging',
-    amount: 850,
-    paymentMethod: 'Cash',
-    date: new Date().toISOString(),
-    notes: '100 kraft pastry boxes & branded bags',
-    status: 'Approved',
-    recordedBy: 'Manager',
-    branch: 'Main Branch - Indiranagar',
-  },
-];
+export let memoryExpenses = [];
 
-export let memoryShifts = [
-  {
-    _id: 'shf_current',
-    shiftNumber: `SHF-${getKolkataDateKey().replace(/-/g, '')}-01`,
-    cashierName: 'Rahul Sharma',
-    cashierId: 'STF-101',
-    startTime: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString(),
-    endTime: null,
-    status: 'OPEN',
-    openingCash: 2000,
-    cashSales: 1250,
-    cashRefunds: 0,
-    cashExpenses: 850,
-    cashDepositsWithdrawals: 0,
-    expectedCash: 2400,
-    actualCash: 2400,
-    cashDifference: 0,
-    notes: 'Morning shift active',
-    approvedBy: 'Manager',
-    branch: 'Main Branch - Indiranagar',
-  },
-];
+export let memoryShifts = [];
 
-export let memoryPurchases = [
-  {
-    _id: 'pur_01',
-    invoiceNumber: 'INV-SUP-901',
-    supplierName: 'Bengaluru Dairy Co-op',
-    supplierContact: '+91 99887 76655',
-    items: [
-      { itemName: 'Artisanal Whipping Cream', category: 'Raw Materials', quantity: 15, unit: 'L', unitCost: 180, totalCost: 2700 },
-      { itemName: 'Organic Butter', category: 'Raw Materials', quantity: 10, unit: 'kg', unitCost: 450, totalCost: 4500 },
-    ],
-    totalAmount: 7200,
-    paymentStatus: 'PAID',
-    purchaseDate: new Date().toISOString(),
-    notes: 'High grade pastry fat for croissants and waffles',
-    receivedBy: 'Manager',
-  },
-];
+export let memoryPurchases = [];
 
-export let memoryWastages = [
-  {
-    _id: 'wst_01',
-    productId: 'prod_croissant_sample',
-    productName: 'Almond Brown Sugar Croissant',
-    category: 'Dessert',
-    quantity: 2,
-    unit: 'portion',
-    estimatedCost: 160,
-    reason: 'damaged',
-    notes: 'Dropped during showcase arrangement',
-    recordedBy: 'Manager',
-    date: new Date().toISOString(),
-  },
-];
+export let memoryWastages = [];
 
 // Seed initial staff for default shop if database is empty (Clean multi-tenant architecture: no demo seeds)
 export const seedManagerDataIfEmpty = async () => {};
@@ -895,16 +757,20 @@ router.delete('/staff/:id', verifyManager, async (req, res, next) => {
 // =========================================================================
 router.get('/attendance', verifyManager, async (req, res, next) => {
   try {
-    const dateKey = req.query.date || getKolkataDateKey();
+    const requestedDate = req.query.date;
+    const dateKey = requestedDate === 'all' ? 'all' : (requestedDate || getKolkataDateKey());
     const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId || 'shop_laban_01');
     const tenantFilter = userTenant ? { tenantId: userTenant } : {};
+    const queryFilter = dateKey === 'all' ? { ...tenantFilter } : { ...tenantFilter, date: dateKey };
     let records = [];
 
     if (mongoose.connection.readyState === 1) {
-      records = await Attendance.find({ ...tenantFilter, date: dateKey }).sort({ clockIn: -1 });
+      records = await tenantStorage.run({ tenantId: userTenant || 'shop_laban_01' }, async () => {
+        return Attendance.find(queryFilter).sort({ clockIn: -1 }).limit(200);
+      });
     } else {
       records = memoryAttendance.filter(
-        (a) => a.date === dateKey && (!userTenant || a.tenantId === userTenant)
+        (a) => (dateKey === 'all' || a.date === dateKey) && (!userTenant || a.tenantId === userTenant)
       );
     }
 
@@ -921,16 +787,35 @@ router.post('/attendance/clock-in', verifyManager, async (req, res, next) => {
       return res.status(400).json({ success: false, error: 'Staff ID and name required' });
     }
 
+    const cleanStaffId = String(staffId).trim().toUpperCase();
     const today = getKolkataDateKey();
     const tenantId = req.user?.tenantId || 'shop_laban_01';
+
+    if (mongoose.connection.readyState === 1) {
+      const existing = await tenantStorage.run({ tenantId }, async () => {
+        return Attendance.findOne({ tenantId, staffId: cleanStaffId, clockOut: null });
+      });
+      if (existing) {
+        return res.status(200).json({
+          success: true,
+          duplicatePrevented: true,
+          message: 'Staff already has an active check-in.',
+          data: existing,
+        });
+      }
+    }
+
     const clockInData = {
       tenantId,
-      staffId,
+      staffId: cleanStaffId,
       staffName,
+      role: 'cashier',
       date: today,
       clockIn: new Date(),
       clockOut: null,
+      workingMinutes: 0,
       workingHours: 0,
+      shiftStatus: 'Checked In',
       status: 'Present',
       notes: notes || '',
       recordedBy: req.user?.name || 'Manager',
@@ -938,7 +823,7 @@ router.post('/attendance/clock-in', verifyManager, async (req, res, next) => {
 
     let record;
     if (mongoose.connection.readyState === 1) {
-      record = await Attendance.create(clockInData);
+      record = await tenantStorage.run({ tenantId }, async () => Attendance.create(clockInData));
     } else {
       record = { _id: `att_${Date.now()}`, ...clockInData };
       memoryAttendance.unshift(record);
@@ -953,24 +838,32 @@ router.post('/attendance/clock-in', verifyManager, async (req, res, next) => {
 router.post('/attendance/clock-out', verifyManager, async (req, res, next) => {
   try {
     const { id, notes } = req.body;
+    const tenantId = req.user?.tenantId || 'shop_laban_01';
     const now = new Date();
 
     let record;
     if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
-      record = await Attendance.findById(id);
-      if (record) {
-        record.clockOut = now;
-        const diffHrs = (now.getTime() - new Date(record.clockIn).getTime()) / (1000 * 60 * 60);
-        record.workingHours = Math.round(diffHrs * 10) / 10;
-        if (notes) record.notes = notes;
-        await record.save();
-      }
+      record = await tenantStorage.run({ tenantId }, async () => {
+        const found = await Attendance.findOne({ _id: id, tenantId });
+        if (found) {
+          found.clockOut = now;
+          const diffMs = Math.max(0, now.getTime() - new Date(found.clockIn).getTime());
+          found.workingMinutes = Math.round(diffMs / 60000);
+          found.workingHours = Math.round((diffMs / (1000 * 60 * 60)) * 100) / 100;
+          found.shiftStatus = 'Checked Out';
+          if (notes) found.notes = notes;
+          await found.save();
+        }
+        return found;
+      });
     } else {
       const r = memoryAttendance.find((a) => String(a._id) === String(id));
       if (r) {
         r.clockOut = now.toISOString();
-        const diffHrs = (now.getTime() - new Date(r.clockIn).getTime()) / (1000 * 60 * 60);
-        r.workingHours = Math.round(diffHrs * 10) / 10;
+        const diffMs = Math.max(0, now.getTime() - new Date(r.clockIn).getTime());
+        r.workingMinutes = Math.round(diffMs / 60000);
+        r.workingHours = Math.round((diffMs / (1000 * 60 * 60)) * 100) / 100;
+        r.shiftStatus = 'Checked Out';
         if (notes) r.notes = notes;
         record = r;
       }
@@ -1358,11 +1251,17 @@ router.delete('/purchases/:id', verifyManager, async (req, res, next) => {
 
 router.get('/wastages', verifyManager, async (req, res, next) => {
   try {
+    const tenantId =
+      req.user?.role === 'superadmin'
+        ? (req.query.shopId || req.headers['x-tenant-id'] || 'shop_laban_01')
+        : (req.user?.tenantId || req.tenantId || 'shop_laban_01');
     let list = [];
     if (mongoose.connection.readyState === 1) {
-      list = await Wastage.find().sort({ date: -1 });
+      list = await tenantStorage.run({ tenantId }, () =>
+        Wastage.find({ tenantId }).sort({ date: -1 })
+      );
     } else {
-      list = [...memoryWastages];
+      list = memoryWastages.filter((w) => !w.tenantId || String(w.tenantId) === String(tenantId));
     }
     res.status(200).json({ success: true, data: list });
   } catch (error) {
@@ -1377,7 +1276,13 @@ router.post('/wastages', verifyManager, async (req, res, next) => {
       return res.status(400).json({ success: false, error: 'Product name and quantity required' });
     }
 
+    const tenantId =
+      req.user?.role === 'superadmin'
+        ? (req.query.shopId || req.body.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01')
+        : (req.user?.tenantId || req.tenantId || 'shop_laban_01');
+
     const newWastage = {
+      tenantId,
       productName: productName.trim(),
       quantity: Number(quantity),
       reason: reason || 'damaged',
@@ -1389,24 +1294,30 @@ router.post('/wastages', verifyManager, async (req, res, next) => {
 
     let created;
     if (mongoose.connection.readyState === 1) {
-      created = await Wastage.create(newWastage);
+      created = await tenantStorage.run({ tenantId }, async () => {
+        const doc = await Wastage.create(newWastage);
 
-      // Auto-deduct stock for this product
-      const product = await Product.findOne({ name: productName });
-      if (product && product.trackStock) {
-        const prevStock = product.stockQuantity;
-        product.stockQuantity = Math.max(0, product.stockQuantity - Number(quantity));
-        product.stockHistory.push({
-          type: 'wasted',
-          quantity: Number(quantity),
-          previousStock: prevStock,
-          newStock: product.stockQuantity,
-          reason: `Wastage logged: ${reason} (${notes})`,
-          staff: req.user?.name || 'Manager',
-          createdAt: new Date(),
+        // Auto-deduct stock for this product within the same tenant
+        const product = await Product.findOne({
+          tenantId,
+          name: { $regex: new RegExp(`^${productName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
         });
-        await product.save();
-      }
+        if (product && product.trackStock) {
+          const prevStock = product.stockQuantity;
+          product.stockQuantity = Math.max(0, product.stockQuantity - Number(quantity));
+          product.stockHistory.push({
+            type: 'wasted',
+            quantity: Number(quantity),
+            previousStock: prevStock,
+            newStock: product.stockQuantity,
+            reason: `Wastage logged: ${reason} (${notes || ''})`,
+            staff: req.user?.name || 'Manager',
+            createdAt: new Date(),
+          });
+          await product.save();
+        }
+        return doc;
+      });
     } else {
       created = { _id: `wst_${Date.now()}`, ...newWastage };
       memoryWastages.unshift(created);
@@ -1427,21 +1338,31 @@ router.post('/orders/:id/cancel', verifyManager, checkPermission('canApproveRefu
     const { reason = 'Order cancelled by manager' } = req.body;
 
     let order = null;
+    const isObjId = mongoose.Types.ObjectId.isValid(id);
     if (mongoose.connection.readyState === 1) {
-      order = await Order.findOne({ $or: [{ _id: id }, { orderNumber: id }] });
+      order = await Order.findOne(
+        isObjId ? { $or: [{ _id: id }, { orderNumber: id }] } : { orderNumber: id }
+      );
     } else {
-      order = memoryOrders.find((o) => o._id === id || o.orderNumber === id);
+      order = memoryOrders.find((o) => String(o._id) === String(id) || o.orderNumber === id);
     }
 
     if (!order) {
       return res.status(404).json({ success: false, error: 'Order not found' });
     }
 
+    if (order.orderStatus === 'CANCELLED' || order.paymentStatus === 'CANCELLED' || order.stockRestored) {
+      return res.status(400).json({
+        success: false,
+        error: `Order ${order.orderNumber} is already cancelled or stock was already restored.`,
+      });
+    }
+
     // Manager approval limit check
     const maxRefund = Number(req.user?.rawPermissions?.maxRefundLimit || 2500);
     const orderTotal = Number(order.total || 0);
 
-    if (req.user?.role !== 'admin' && orderTotal > maxRefund) {
+    if (!['admin', 'shopadmin', 'superadmin'].includes(req.user?.role) && orderTotal > maxRefund) {
       await logActivity(req, 'REFUND_REJECTED_LIMIT', 'Order', `Refund exceeded limit for order ${order.orderNumber} (₹${orderTotal} > limit ₹${maxRefund})`, {
         targetId: String(order._id || order.orderNumber),
         targetName: order.orderNumber,
@@ -1454,43 +1375,60 @@ router.post('/orders/:id/cancel', verifyManager, checkPermission('canApproveRefu
       });
     }
 
+    let restoredMovements = [];
     if (mongoose.connection.readyState === 1) {
+      const restoration = await restoreOrderStock({
+        order,
+        tenantId: order.tenantId || req.user?.tenantId || 'shop_laban_01',
+        refundItems: null,
+        staffName: req.user?.name || 'Manager',
+        reason,
+        transactionType: 'Order Cancellation',
+      });
+      restoredMovements = restoration.restoredMovements || [];
+
       order.paymentStatus = 'CANCELLED';
       order.orderStatus = 'CANCELLED';
       order.notes = (order.notes ? order.notes + ' | ' : '') + `Cancelled: ${reason} (by ${req.user?.name || 'Manager'})`;
       await order.save();
 
-      // Reverse stock if tracked
-      for (const it of order.items || []) {
-        const prod = await Product.findOne({ name: it.name });
-        if (prod && prod.trackStock) {
-          const prev = prod.stockQuantity;
-          prod.stockQuantity += it.quantity;
-          prod.stockHistory.push({
-            type: 'restocked',
-            quantity: it.quantity,
-            previousStock: prev,
-            newStock: prod.stockQuantity,
-            reason: `Order ${order.orderNumber} cancelled - stock restored`,
-            staff: req.user?.name || 'Manager',
-            createdAt: new Date(),
-          });
-          await prod.save();
-        }
+      const memIdx = memoryOrders.findIndex(
+        (o) => String(o._id) === String(order._id) || o.orderNumber === order.orderNumber
+      );
+      if (memIdx !== -1) {
+        memoryOrders[memIdx] = order.toObject ? order.toObject() : order;
       }
     } else {
+      const memRest = await restoreOrderStock({
+        order,
+        tenantId: order.tenantId || req.user?.tenantId || 'shop_laban_01',
+        refundItems: null,
+        staffName: req.user?.name || 'Manager',
+        reason,
+        transactionType: 'Order Cancellation',
+      });
+      restoredMovements = memRest.restoredMovements || [];
       order.paymentStatus = 'CANCELLED';
       order.orderStatus = 'CANCELLED';
+      order.stockRestored = true;
     }
 
     await logActivity(req, 'ORDER_CANCELLED', 'Order', `Order ${order.orderNumber} cancelled & refunded (₹${orderTotal}). Reason: ${reason}`, {
       targetId: String(order._id || order.orderNumber),
       targetName: order.orderNumber,
-      metadata: { orderTotal, reason, refundedBy: req.user?.name },
+      metadata: { orderTotal, reason, refundedBy: req.user?.name, restoredMovements },
     });
 
-    res.status(200).json({ success: true, message: 'Order cancelled and stock restored successfully', data: order });
+    res.status(200).json({
+      success: true,
+      message: 'Order cancelled and stock restored successfully',
+      data: order,
+      restoredMovements,
+    });
   } catch (error) {
+    if (error instanceof InventoryValidationError || error.statusCode === 400) {
+      return res.status(400).json({ success: false, error: error.message });
+    }
     next(error);
   }
 });
@@ -1547,6 +1485,242 @@ router.get('/notifications', verifyManager, async (req, res, next) => {
     });
 
     res.status(200).json({ success: true, data: notifications });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// =========================================================================
+// 10. SUPPLIERS DIRECTORY, PURCHASE RETURNS & STOCK TRANSFERS (MongoDB)
+// =========================================================================
+function getManagerTenant(req) {
+  return req.user?.role === 'superadmin'
+    ? (req.query?.shopId || req.body?.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01')
+    : (req.user?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01');
+}
+
+router.get('/suppliers', verifyManager, async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ success: false, error: 'Database disconnected.' });
+    }
+    const tenantId = getManagerTenant(req);
+    const list = await tenantStorage.run({ tenantId }, () =>
+      Supplier.find({ tenantId }).sort({ name: 1 })
+    );
+    res.json({ success: true, data: list.map((d) => ({ ...d.toObject(), id: String(d._id) })) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/suppliers', verifyManager, async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ success: false, error: 'Database disconnected.' });
+    }
+    const tenantId = getManagerTenant(req);
+    const { name, category, contactPerson, contact, email, address, gstin, leadTime } = req.body || {};
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ success: false, error: 'Supplier name is required.' });
+    }
+    const created = await tenantStorage.run({ tenantId }, () =>
+      Supplier.create({
+        tenantId,
+        name: String(name).trim(),
+        category: category || 'Dairy & Milk',
+        contactPerson: String(contactPerson || '').trim(),
+        contact: String(contact || '').trim(),
+        email: String(email || '').trim(),
+        address: String(address || '').trim(),
+        gstin: String(gstin || '').trim().toUpperCase(),
+        leadTime: String(leadTime || '24 Hours').trim(),
+        balanceDue: 0,
+      })
+    );
+    res.status(201).json({ success: true, data: { ...created.toObject(), id: String(created._id) } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/suppliers/:id', verifyManager, async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ success: false, error: 'Database disconnected.' });
+    }
+    const tenantId = getManagerTenant(req);
+    const deleted = await tenantStorage.run({ tenantId }, () =>
+      Supplier.findOneAndDelete({ _id: req.params.id, tenantId })
+    );
+    if (!deleted) return res.status(404).json({ success: false, error: 'Supplier not found.' });
+    res.json({ success: true, deletedId: String(deleted._id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/purchase-returns', verifyManager, async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ success: false, error: 'Database disconnected.' });
+    }
+    const tenantId = getManagerTenant(req);
+    const list = await tenantStorage.run({ tenantId }, () =>
+      PurchaseReturn.find({ tenantId }).sort({ createdAt: -1 })
+    );
+    res.json({
+      success: true,
+      data: list.map((d) => ({ ...d.toObject(), id: d.returnNumber || String(d._id) })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/purchase-returns', verifyManager, async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ success: false, error: 'Database disconnected.' });
+    }
+    const tenantId = getManagerTenant(req);
+    const {
+      originalPo,
+      supplierName,
+      itemName,
+      quantity,
+      unit = 'KG',
+      refundAmount = 0,
+      reason = 'Damaged / Defective',
+      notes = '',
+    } = req.body || {};
+
+    if (!supplierName || !itemName || !quantity) {
+      return res.status(400).json({ success: false, error: 'Supplier, item name, and quantity are required.' });
+    }
+    const returnNumber = `RET-${Date.now().toString().slice(-5)}`;
+    const created = await tenantStorage.run({ tenantId }, () =>
+      PurchaseReturn.create({
+        tenantId,
+        returnNumber,
+        originalPo: String(originalPo || `PO-${Date.now().toString().slice(-5)}`).trim().toUpperCase(),
+        supplierName: String(supplierName).trim(),
+        returnDate: new Date().toISOString().split('T')[0],
+        itemName: String(itemName).trim(),
+        quantity: Number(quantity),
+        unit,
+        refundAmount: Number(refundAmount) || 0,
+        reason,
+        status: 'PENDING_CREDIT',
+        notes: String(notes || '').trim(),
+        recordedBy: req.user?.name || 'Manager',
+      })
+    );
+    res.status(201).json({
+      success: true,
+      data: { ...created.toObject(), id: created.returnNumber || String(created._id) },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/purchase-returns/:id/status', verifyManager, async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ success: false, error: 'Database disconnected.' });
+    }
+    const tenantId = getManagerTenant(req);
+    const { id } = req.params;
+    const isObjId = mongoose.Types.ObjectId.isValid(id);
+    const updated = await tenantStorage.run({ tenantId }, () =>
+      PurchaseReturn.findOneAndUpdate(
+        isObjId ? { tenantId, $or: [{ _id: id }, { returnNumber: id }] } : { tenantId, returnNumber: id },
+        { $set: { status: req.body?.status || 'CREDITED' } },
+        { new: true }
+      )
+    );
+    if (!updated) return res.status(404).json({ success: false, error: 'Purchase return not found.' });
+    res.json({
+      success: true,
+      data: { ...updated.toObject(), id: updated.returnNumber || String(updated._id) },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/stock-transfers', verifyManager, async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ success: false, error: 'Database disconnected.' });
+    }
+    const tenantId = getManagerTenant(req);
+    const list = await tenantStorage.run({ tenantId }, () =>
+      StockTransfer.find({ tenantId }).sort({ createdAt: -1 })
+    );
+    res.json({
+      success: true,
+      data: list.map((d) => ({ ...d.toObject(), id: d.transferNumber || String(d._id) })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/stock-transfers', verifyManager, async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ success: false, error: 'Database disconnected.' });
+    }
+    const tenantId = getManagerTenant(req);
+    const { source, destination, items, notes = '' } = req.body || {};
+    if (!source || !destination || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, error: 'Source, destination, and transfer items are required.' });
+    }
+    const transferNumber = `TRF-${Date.now().toString().slice(-4)}`;
+    const created = await tenantStorage.run({ tenantId }, () =>
+      StockTransfer.create({
+        tenantId,
+        transferNumber,
+        date: new Date().toISOString().split('T')[0],
+        source: String(source).trim(),
+        destination: String(destination).trim(),
+        items,
+        dispatchedBy: req.user?.name || 'Store Manager',
+        status: 'IN_TRANSIT',
+        notes: String(notes || '').trim(),
+      })
+    );
+    res.status(201).json({
+      success: true,
+      data: { ...created.toObject(), id: created.transferNumber || String(created._id) },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/stock-transfers/:id/status', verifyManager, async (req, res, next) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ success: false, error: 'Database disconnected.' });
+    }
+    const tenantId = getManagerTenant(req);
+    const { id } = req.params;
+    const isObjId = mongoose.Types.ObjectId.isValid(id);
+    const updated = await tenantStorage.run({ tenantId }, () =>
+      StockTransfer.findOneAndUpdate(
+        isObjId ? { tenantId, $or: [{ _id: id }, { transferNumber: id }] } : { tenantId, transferNumber: id },
+        { $set: { status: req.body?.status || 'COMPLETED' } },
+        { new: true }
+      )
+    );
+    if (!updated) return res.status(404).json({ success: false, error: 'Stock transfer not found.' });
+    res.json({
+      success: true,
+      data: { ...updated.toObject(), id: updated.transferNumber || String(updated._id) },
+    });
   } catch (error) {
     next(error);
   }

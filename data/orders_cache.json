@@ -1,306 +1,2975 @@
 [
   {
     "tenantId": "01",
-    "orderNumber": "LBN-1005",
-    "pickupToken": "Token #05",
-    "serviceType": "Takeaway",
-    "tableNumber": null,
-    "items": [
-      {
-        "name": "Nutella Cheesecake Slice",
-        "category": "Dessert",
-        "price": 220,
-        "quantity": 1,
-        "total": 220,
-        "_id": "6b0d52f200a7e04293a93214"
-      },
-      {
-        "name": "Red Velvet Pastry",
-        "category": "Dessert",
-        "price": 140,
-        "quantity": 1,
-        "total": 140,
-        "_id": "6b0d52f200a7e04293a93215"
-      }
-    ],
-    "subtotal": 360,
-    "discount": 0,
-    "discountPercent": 0,
-    "tax": 18,
-    "taxRate": 0,
-    "taxPricingType": "exclusive",
-    "gstEnabled": false,
-    "stockDeducted": true,
-    "billingDetails": {
-      "businessName": "cobolt",
-      "address": "",
-      "phone": "7592084226",
-      "gstin": "",
-      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
-      "paperSize": "80mm"
-    },
-    "total": 378,
-    "paymentMethod": "Cash",
-    "paymentStatus": "PAID",
-    "orderStatus": "CONFIRMED",
-    "cashTendered": null,
-    "changeDue": 0,
-    "kitchenNotes": "",
-    "_id": "6b0d52f200a7e04293a93213",
-    "createdAt": "2026-11-30T10:41:54.518Z",
-    "updatedAt": "2026-11-30T10:41:54.518Z",
-    "__v": 0
-  },
-  {
-    "tenantId": "01",
-    "orderNumber": "LBN-1004",
-    "pickupToken": "Token #04",
-    "serviceType": "Dine in",
-    "tableNumber": "T-1",
-    "items": [
-      {
-        "name": "Red Velvet Pastry",
-        "category": "Dessert",
-        "price": 140,
-        "quantity": 1,
-        "total": 140,
-        "_id": "6b0d2beca314cd3613e9ab9c"
-      }
-    ],
-    "subtotal": 140,
-    "discount": 0,
-    "discountPercent": 0,
-    "tax": 7,
-    "taxRate": 0,
-    "taxPricingType": "exclusive",
-    "gstEnabled": false,
-    "stockDeducted": true,
-    "billingDetails": {
-      "businessName": "cobolt",
-      "address": "",
-      "phone": "7592084226",
-      "gstin": "",
-      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
-      "paperSize": "80mm"
-    },
-    "total": 147,
-    "paymentMethod": "Card",
-    "paymentStatus": "PAID",
-    "orderStatus": "CONFIRMED",
-    "cashTendered": null,
-    "changeDue": null,
-    "kitchenNotes": "",
-    "_id": "6b0d2beca314cd3613e9ab9b",
-    "createdAt": "2026-11-30T07:55:24.345Z",
-    "updatedAt": "2026-11-30T07:55:24.345Z",
-    "__v": 0
-  },
-  {
-    "tenantId": "01",
-    "orderNumber": "LBN-1003",
-    "pickupToken": "Token #03",
-    "serviceType": "Takeaway",
-    "tableNumber": null,
-    "items": [
-      {
-        "name": "Red Velvet Pastry",
-        "category": "Dessert",
-        "price": 140,
-        "quantity": 1,
-        "total": 140,
-        "_id": "6b0d2be0a314cd3613e9ab92"
-      }
-    ],
-    "subtotal": 140,
-    "discount": 0,
-    "discountPercent": 0,
-    "tax": 7,
-    "taxRate": 0,
-    "taxPricingType": "exclusive",
-    "gstEnabled": false,
-    "stockDeducted": true,
-    "billingDetails": {
-      "businessName": "cobolt",
-      "address": "",
-      "phone": "7592084226",
-      "gstin": "",
-      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
-      "paperSize": "80mm"
-    },
-    "total": 147,
-    "paymentMethod": "Card",
-    "paymentStatus": "PAID",
-    "orderStatus": "CONFIRMED",
-    "cashTendered": null,
-    "changeDue": null,
-    "kitchenNotes": "",
-    "_id": "6b0d2be0a314cd3613e9ab91",
-    "createdAt": "2026-11-30T07:55:12.181Z",
-    "updatedAt": "2026-11-30T07:55:12.181Z",
-    "__v": 0
-  },
-  {
-    "tenantId": "01",
-    "orderNumber": "LBN-1002",
+    "orderNumber": "LBN-1063",
     "pickupToken": "Token #02",
-    "serviceType": "Takeaway",
-    "tableNumber": null,
+    "serviceType": "Dine in",
+    "tableId": "6b11118bfa6b7b69ac2a8a79",
+    "tableNumber": "T3",
+    "tableNames": [
+      "T3"
+    ],
+    "billNumber": "",
     "items": [
       {
-        "name": "Red Velvet Pastry",
-        "category": "Dessert",
-        "price": 140,
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "variantId": "",
+        "variantName": "",
+        "variantSku": "",
+        "variant": "",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
         "quantity": 1,
-        "total": 140,
-        "_id": "6b0d2bd3a314cd3613e9ab88"
+        "total": 150,
+        "notes": "",
+        "_id": "6b1245cb5fda662d6b98b467"
       }
     ],
-    "subtotal": 140,
+    "subtotal": 150,
     "discount": 0,
     "discountPercent": 0,
-    "tax": 7,
-    "taxRate": 0,
-    "taxPricingType": "exclusive",
-    "gstEnabled": false,
-    "stockDeducted": true,
-    "billingDetails": {
-      "businessName": "cobolt",
-      "address": "",
-      "phone": "7592084226",
-      "gstin": "",
-      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
-      "paperSize": "80mm"
-    },
-    "total": 147,
-    "paymentMethod": "Cash",
-    "paymentStatus": "PAID",
-    "orderStatus": "CONFIRMED",
-    "cashTendered": null,
-    "changeDue": 0,
-    "kitchenNotes": "",
-    "_id": "6b0d2bd3a314cd3613e9ab87",
-    "createdAt": "2026-11-30T07:54:59.998Z",
-    "updatedAt": "2026-11-30T07:54:59.998Z",
-    "__v": 0
-  },
-  {
-    "tenantId": "01",
-    "orderNumber": "LBN-1001",
-    "pickupToken": "Token #01",
-    "serviceType": "Takeaway",
-    "tableNumber": null,
-    "items": [
-      {
-        "name": "Belgian Chocolate Waffle",
-        "category": "Dessert",
-        "price": 180,
-        "quantity": 1,
-        "total": 180,
-        "_id": "6b0d2bc8a314cd3613e9ab70"
-      },
-      {
-        "name": "Nutella Cheesecake Slice",
-        "category": "Dessert",
-        "price": 220,
-        "quantity": 1,
-        "total": 220,
-        "_id": "6b0d2bc8a314cd3613e9ab71"
-      },
-      {
-        "name": "Red Velvet Pastry",
-        "category": "Dessert",
-        "price": 140,
-        "quantity": 1,
-        "total": 140,
-        "_id": "6b0d2bc8a314cd3613e9ab72"
-      }
-    ],
-    "subtotal": 540,
-    "discount": 0,
-    "discountPercent": 0,
-    "tax": 27,
-    "taxRate": 0,
-    "taxPricingType": "exclusive",
-    "gstEnabled": false,
-    "stockDeducted": true,
-    "billingDetails": {
-      "businessName": "cobolt",
-      "address": "",
-      "phone": "7592084226",
-      "gstin": "",
-      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
-      "paperSize": "80mm"
-    },
-    "total": 567,
-    "paymentMethod": "UPI",
-    "paymentStatus": "PAID",
-    "orderStatus": "CONFIRMED",
-    "cashTendered": null,
-    "changeDue": null,
-    "kitchenNotes": "",
-    "_id": "6b0d2bc8a314cd3613e9ab6f",
-    "createdAt": "2026-11-30T07:54:48.342Z",
-    "updatedAt": "2026-11-30T07:54:48.342Z",
-    "__v": 0
-  },
-  {
-    "tenantId": "shop_test_active_1796024136513",
-    "orderNumber": "LBN-1001",
-    "pickupToken": "Token #01",
-    "serviceType": "Takeaway",
-    "tableNumber": null,
-    "items": [
-      {
-        "name": "Kulfi Ice Cream",
-        "category": "Dessert",
-        "price": 750,
-        "quantity": 1,
-        "total": 750,
-        "_id": "6b0d27492cee7540d3117832"
-      }
-    ],
-    "subtotal": 750,
-    "discount": 0,
-    "discountPercent": 0,
-    "tax": 37.5,
+    "tax": 7.5,
     "taxRate": 5,
     "taxPricingType": "exclusive",
     "gstEnabled": true,
     "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "d621076a-9a53-4c31-8c58-4057edfc54bc",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "variantId": "",
+        "variantName": "",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b1245cb5fda662d6b98b468"
+      }
+    ],
     "billingDetails": {
-      "businessName": "NexPOS",
-      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
-      "phone": "+91 98765 43210",
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
       "gstin": "29ABCDE1234F1Z5",
-      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
-      "paperSize": "80mm"
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
     },
-    "total": 750,
+    "total": 158,
+    "paymentMethod": "Pending",
+    "paymentStatus": "PENDING",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1063-1",
+        "printedAt": "2026-12-04T04:47:07.917Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b1245cb5fda662d6b98b46a"
+          }
+        ],
+        "_id": "6b1245cb5fda662d6b98b469"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "_id": "6b1245cb5fda662d6b98b43b",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-04T04:47:07.984Z",
+    "updatedAt": "2026-12-04T04:47:07.984Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b12452e5fda662d6b98b2bb",
+    "tenantId": "01",
+    "orderNumber": "LBN-1062",
+    "pickupToken": "Token #01",
+    "serviceType": "Dine in",
+    "tableId": "6b11118bfa6b7b69ac2a8a79",
+    "tableNumber": "T3",
+    "tableNames": [
+      "T3"
+    ],
+    "billNumber": "BILL-LBN-1062",
+    "items": [
+      {
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "variantId": "",
+        "variantName": "",
+        "variantSku": "",
+        "variant": "",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "notes": "",
+        "_id": "6b12452e5fda662d6b98b2e6"
+      }
+    ],
+    "subtotal": 150,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 7.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "3df034ed-91c3-4f68-bab9-23106b2acfcc",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "variantId": "",
+        "variantName": "",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b12452e5fda662d6b98b2e7"
+      }
+    ],
+    "total": 158,
+    "paymentMethod": "Card",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1062-1",
+        "printedAt": "2026-12-04T04:44:30.996Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b12452f5fda662d6b98b2e9"
+          }
+        ],
+        "_id": "6b12452f5fda662d6b98b2e8"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-04T04:44:31.077Z",
+    "updatedAt": "2026-12-04T04:44:49.329Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b11491c11efa5e63a56c0fa",
+    "tenantId": "01",
+    "orderNumber": "LBN-1061",
+    "pickupToken": "Token #13",
+    "serviceType": "Dine in",
+    "tableId": "6b11118bfa6b7b69ac2a8a79",
+    "tableNumber": "T3",
+    "tableNames": [
+      "T3"
+    ],
+    "billNumber": "BILL-LBN-1061",
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "variantId": "",
+        "variantName": "",
+        "variantSku": "",
+        "variant": "",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "notes": "",
+        "_id": "6b11491c11efa5e63a56c138"
+      }
+    ],
+    "subtotal": 150,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 7.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "bd0f8802-335c-4d1e-a75f-1dbf349d73de",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "variantId": "",
+        "variantName": "",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b11491c11efa5e63a56c139"
+      }
+    ],
+    "total": 158,
     "paymentMethod": "UPI",
     "paymentStatus": "PAID",
     "orderStatus": "COMPLETED",
     "cashTendered": null,
     "changeDue": null,
     "kitchenNotes": "",
-    "_id": "6b0d27492cee7540d3117831",
-    "createdAt": "2026-11-30T07:35:37.601Z",
-    "updatedAt": "2026-11-30T07:35:37.601Z",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1061-1",
+        "printedAt": "2026-12-03T10:49:00.722Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "biriyani",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b11491c11efa5e63a56c13b"
+          }
+        ],
+        "_id": "6b11491c11efa5e63a56c13a"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T10:49:00.779Z",
+    "updatedAt": "2026-12-03T10:49:26.417Z",
     "__v": 0
   },
   {
-    "tenantId": "shop_test_active_1796024094838",
+    "billingDetails": {
+      "businessName": "NexPOS",
+      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
+      "phone": "+91 98765 43210",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b11258c3bbcfe36968998ab",
+    "tenantId": "shop_variant_test_88",
+    "orderNumber": "LBN-1001",
+    "pickupToken": "Token #01",
+    "serviceType": "Takeaway",
+    "tableId": null,
+    "tableNumber": null,
+    "tableNames": [],
+    "billNumber": "BILL-LBN-1001",
+    "items": [
+      {
+        "product": "6b11258b3bbcfe369689987c",
+        "itemType": "product",
+        "name": "Biriyani - Full",
+        "variantId": "6b11258b3bbcfe369689987d",
+        "variantName": "Full",
+        "variantSku": "BIR-001-FUL",
+        "variant": "Full",
+        "refundedQuantity": 1,
+        "price": 180,
+        "quantity": 1,
+        "total": 180,
+        "notes": "",
+        "_id": "6b11258d3bbcfe36968998c3"
+      },
+      {
+        "product": "6b11258b3bbcfe369689987c",
+        "itemType": "product",
+        "name": "Biriyani - Half",
+        "variantId": "6b11258b3bbcfe369689987e",
+        "variantName": "Half",
+        "variantSku": "BIR-001-HAL",
+        "variant": "Half",
+        "refundedQuantity": 2,
+        "price": 110,
+        "quantity": 2,
+        "total": 220,
+        "notes": "",
+        "_id": "6b11258d3bbcfe36968998c4"
+      }
+    ],
+    "subtotal": 400,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 20,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": true,
+    "refundedAmount": 420,
+    "deductedMovements": [
+      {
+        "productId": "6b11258b3bbcfe369689987c",
+        "ingredientName": "Biriyani - Full",
+        "variantId": "6b11258b3bbcfe369689987d",
+        "variantName": "Full",
+        "recipeName": "",
+        "soldItemName": "Biriyani - Full",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 1,
+        "unit": "piece",
+        "_id": "6b11258d3bbcfe36968998c5"
+      },
+      {
+        "productId": "6b11258b3bbcfe369689987c",
+        "ingredientName": "Biriyani - Half",
+        "variantId": "6b11258b3bbcfe369689987e",
+        "variantName": "Half",
+        "recipeName": "",
+        "soldItemName": "Biriyani - Half",
+        "soldQuantity": 2,
+        "deductedQuantity": 2,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 2,
+        "unit": "piece",
+        "_id": "6b11258d3bbcfe36968998c6"
+      }
+    ],
+    "total": 420,
+    "paymentMethod": "UPI",
+    "paymentStatus": "CANCELLED",
+    "orderStatus": "CANCELLED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "Cancelled: Test restore (Variant admin)",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1001-1",
+        "printedAt": "2026-12-03T08:17:17.210Z",
+        "notes": "",
+        "addedBy": "Variant cashier",
+        "items": [
+          {
+            "name": "Biriyani - Full",
+            "category": "",
+            "price": 180,
+            "quantity": 1,
+            "total": 180,
+            "notes": "",
+            "_id": "6b11258d3bbcfe36968998c8"
+          },
+          {
+            "name": "Biriyani - Half",
+            "category": "",
+            "price": 110,
+            "quantity": 2,
+            "total": 220,
+            "notes": "",
+            "_id": "6b11258d3bbcfe36968998c9"
+          }
+        ],
+        "_id": "6b11258d3bbcfe36968998c7"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T08:17:17.215Z",
+    "updatedAt": "2026-12-03T08:17:18.029Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b112125e1bb93151367edfc",
+    "tenantId": "01",
+    "orderNumber": "LBN-1060",
+    "pickupToken": "Token #12",
+    "serviceType": "Dine in",
+    "tableId": "6b111182fa6b7b69ac2a8914",
+    "tableNumber": "T2",
+    "tableNames": [
+      "T2"
+    ],
+    "billNumber": "BILL-LBN-1060",
+    "items": [
+      {
+        "variantId": "",
+        "variantName": "",
+        "variantSku": "",
+        "variant": "",
+        "product": "6b112107e1bb93151367e4fa",
+        "itemType": "product",
+        "name": "manthi",
+        "category": "no moove",
+        "refundedQuantity": 0,
+        "price": 90,
+        "quantity": 1,
+        "total": 90,
+        "notes": "",
+        "_id": "6b112125e1bb93151367ee02"
+      }
+    ],
+    "subtotal": 90,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 4.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "5dcf473d-87a7-4b18-8d2b-3a680a9fb5de",
+    "refundedAmount": 0,
+    "deductedMovements": [],
+    "total": 95,
+    "paymentMethod": "Cash",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": 0,
+    "changeDue": 0,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1060-1",
+        "printedAt": "2026-12-03T07:58:29.905Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "manthi",
+            "category": "no moove",
+            "price": 90,
+            "quantity": 1,
+            "total": 90,
+            "notes": "",
+            "_id": "6b112125e1bb93151367ee04"
+          }
+        ],
+        "_id": "6b112125e1bb93151367ee03"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:58:29.956Z",
+    "updatedAt": "2026-12-03T08:18:47.341Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b111fe8e1bb93151367c675",
+    "tenantId": "01",
+    "orderNumber": "LBN-1059",
+    "pickupToken": "Token #11",
+    "serviceType": "Dine in",
+    "tableId": "6b11118bfa6b7b69ac2a8a79",
+    "tableNumber": "T3",
+    "tableNames": [
+      "T3"
+    ],
+    "billNumber": "",
+    "items": [
+      {
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "notes": "",
+        "_id": "6b111fe8e1bb93151367c6d7"
+      },
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "notes": "",
+        "_id": "6b111fe8e1bb93151367c6d8"
+      }
+    ],
+    "subtotal": 300,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 15,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "4b3de74c-baae-4482-985f-44db2399f466",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b111fe8e1bb93151367c6d9"
+      },
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b111fe8e1bb93151367c6da"
+      }
+    ],
+    "total": 315,
+    "paymentMethod": "Pending",
+    "paymentStatus": "CANCELLED",
+    "orderStatus": "CANCELLED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "Merged into LBN-1057",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1059-1",
+        "printedAt": "2026-12-03T07:53:12.550Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b111fe8e1bb93151367c6dc"
+          },
+          {
+            "name": "biriyani",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b111fe8e1bb93151367c6dd"
+          }
+        ],
+        "_id": "6b111fe8e1bb93151367c6db"
+      }
+    ],
+    "mergedIntoOrderId": "6b111fcde1bb93151367bf56",
+    "mergedIntoOrderNumber": "LBN-1057",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:53:12.598Z",
+    "updatedAt": "2026-12-03T07:56:16.158Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b111fd9e1bb93151367c293",
+    "tenantId": "01",
+    "orderNumber": "LBN-1058",
+    "pickupToken": "Token #10",
+    "serviceType": "Dine in",
+    "tableId": "6b111182fa6b7b69ac2a8914",
+    "tableNumber": "T2",
+    "tableNames": [
+      "T2"
+    ],
+    "billNumber": "",
+    "items": [
+      {
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "notes": "",
+        "_id": "6b111fd9e1bb93151367c2b9"
+      }
+    ],
+    "subtotal": 150,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 7.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "a4567761-b683-4560-9e0b-2d6466d5f4f8",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b111fd9e1bb93151367c2ba"
+      }
+    ],
+    "total": 158,
+    "paymentMethod": "Pending",
+    "paymentStatus": "CANCELLED",
+    "orderStatus": "CANCELLED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "Merged into LBN-1057",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1058-1",
+        "printedAt": "2026-12-03T07:52:57.796Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b111fd9e1bb93151367c2bc"
+          }
+        ],
+        "_id": "6b111fd9e1bb93151367c2bb"
+      }
+    ],
+    "mergedIntoOrderId": "6b111fcde1bb93151367bf56",
+    "mergedIntoOrderNumber": "LBN-1057",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:52:57.844Z",
+    "updatedAt": "2026-12-03T07:56:15.929Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b111fcde1bb93151367bf56",
+    "tenantId": "01",
+    "orderNumber": "LBN-1057",
+    "pickupToken": "Token #09",
+    "serviceType": "Dine in",
+    "tableId": "6b111174fa6b7b69ac2a86c7",
+    "tableNumber": "T1 new",
+    "tableNames": [
+      "T1 new"
+    ],
+    "billNumber": "BILL-LBN-1057",
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 2,
+        "total": 300,
+        "notes": "",
+        "_id": "6b111fcee1bb93151367bf90"
+      },
+      {
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 2,
+        "total": 300,
+        "notes": "",
+        "_id": "6b111fd9e1bb93151367c2b9"
+      }
+    ],
+    "subtotal": 600,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 30,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "aab5f737-62c7-417f-8434-7f39e5bab748",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b111fcee1bb93151367bf91"
+      },
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b111fd9e1bb93151367c2ba"
+      },
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b111fe8e1bb93151367c6d9"
+      },
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b111fe8e1bb93151367c6da"
+      }
+    ],
+    "total": 630,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1057-1",
+        "printedAt": "2026-12-03T07:52:46.224Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "biriyani",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b111fcee1bb93151367bf93"
+          }
+        ],
+        "_id": "6b111fcee1bb93151367bf92"
+      },
+      {
+        "kotNumber": "KOT-LBN-1058-1",
+        "printedAt": "2026-12-03T07:52:57.796Z",
+        "notes": "From LBN-1058",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b111fd9e1bb93151367c2bc"
+          }
+        ],
+        "_id": "6b11209fe1bb93151367cc65"
+      },
+      {
+        "kotNumber": "KOT-LBN-1059-1",
+        "printedAt": "2026-12-03T07:53:12.550Z",
+        "notes": "From LBN-1059",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b111fe8e1bb93151367c6dc"
+          },
+          {
+            "name": "biriyani",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b111fe8e1bb93151367c6dd"
+          }
+        ],
+        "_id": "6b11209fe1bb93151367cc6a"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [],
+    "mergedFromOrders": [
+      {
+        "orderId": "6b111fd9e1bb93151367c293",
+        "orderNumber": "LBN-1058",
+        "tableId": "6b111182fa6b7b69ac2a8914",
+        "tableNumber": "T2",
+        "total": 158,
+        "mergedAt": "2026-12-03T07:56:15.855Z",
+        "_id": "6b11209fe1bb93151367cc67"
+      },
+      {
+        "orderId": "6b111fe8e1bb93151367c675",
+        "orderNumber": "LBN-1059",
+        "tableId": "6b11118bfa6b7b69ac2a8a79",
+        "tableNumber": "T3",
+        "total": 315,
+        "mergedAt": "2026-12-03T07:56:15.857Z",
+        "_id": "6b11209fe1bb93151367cc6d"
+      }
+    ],
+    "createdAt": "2026-12-03T07:52:46.275Z",
+    "updatedAt": "2026-12-03T07:56:38.363Z",
+    "__v": 1
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b111f0ee1bb93151367a941",
+    "tenantId": "01",
+    "orderNumber": "LBN-1056",
+    "pickupToken": "Token #08",
+    "serviceType": "Dine in",
+    "tableId": "6b11118bfa6b7b69ac2a8a79",
+    "tableNumber": "T3",
+    "tableNames": [
+      "T3"
+    ],
+    "billNumber": "BILL-LBN-1056",
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 6,
+        "total": 900,
+        "notes": "",
+        "_id": "6b111f0ee1bb93151367a99b"
+      },
+      {
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 6,
+        "total": 900,
+        "notes": "",
+        "_id": "6b111f0ee1bb93151367a99c"
+      }
+    ],
+    "subtotal": 1800,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 90,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "97b140b2-22a6-4f04-8e50-ffc45ed05bac",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 6,
+        "deductedQuantity": 6,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b111f0ee1bb93151367a99d"
+      },
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 6,
+        "deductedQuantity": 3,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b111f0ee1bb93151367a99e"
+      }
+    ],
+    "total": 1890,
+    "paymentMethod": "Card",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1056-1",
+        "printedAt": "2026-12-03T07:49:34.934Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "biriyani",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 6,
+            "total": 900,
+            "notes": "",
+            "_id": "6b111f0ee1bb93151367a9a0"
+          },
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 6,
+            "total": 900,
+            "notes": "",
+            "_id": "6b111f0ee1bb93151367a9a1"
+          }
+        ],
+        "_id": "6b111f0ee1bb93151367a99f"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:49:34.982Z",
+    "updatedAt": "2026-12-03T07:50:50.792Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b111ef9e1bb93151367a53a",
+    "tenantId": "01",
+    "orderNumber": "LBN-1055",
+    "pickupToken": "Token #07",
+    "serviceType": "Dine in",
+    "tableId": "6b111182fa6b7b69ac2a8914",
+    "tableNumber": "T2",
+    "tableNames": [
+      "T2"
+    ],
+    "billNumber": "BILL-LBN-1055",
+    "items": [
+      {
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 4,
+        "total": 600,
+        "notes": "",
+        "_id": "6b111efae1bb93151367a55c"
+      }
+    ],
+    "subtotal": 600,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 30,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "9354e1f0-7b2d-42d1-8e33-27e00fcefc19",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 4,
+        "deductedQuantity": 2,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b111efae1bb93151367a55d"
+      }
+    ],
+    "total": 630,
+    "paymentMethod": "Cash",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": 0,
+    "changeDue": 0,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1055-1",
+        "printedAt": "2026-12-03T07:49:14.181Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 4,
+            "total": 600,
+            "notes": "",
+            "_id": "6b111efae1bb93151367a55f"
+          }
+        ],
+        "_id": "6b111efae1bb93151367a55e"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:49:14.228Z",
+    "updatedAt": "2026-12-03T07:51:24.802Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b111ee8e1bb93151367a0b4",
+    "tenantId": "01",
+    "orderNumber": "LBN-1054",
+    "pickupToken": "Token #06",
+    "serviceType": "Dine in",
+    "tableId": "6b111174fa6b7b69ac2a86c7",
+    "tableNumber": "T1 new",
+    "tableNames": [
+      "T1 new"
+    ],
+    "billNumber": "BILL-LBN-1054",
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 7,
+        "total": 1050,
+        "notes": "",
+        "_id": "6b111ee8e1bb93151367a0ea"
+      }
+    ],
+    "subtotal": 1050,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 52.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "8e6c2f85-b5c5-4ab0-9552-82b9896e744e",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 7,
+        "deductedQuantity": 7,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b111ee8e1bb93151367a0eb"
+      }
+    ],
+    "total": 1103,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1054-1",
+        "printedAt": "2026-12-03T07:48:56.580Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "biriyani",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 7,
+            "total": 1050,
+            "notes": "",
+            "_id": "6b111ee8e1bb93151367a0ed"
+          }
+        ],
+        "_id": "6b111ee8e1bb93151367a0ec"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:48:56.630Z",
+    "updatedAt": "2026-12-03T07:50:35.620Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b111e14e1bb931513677c5d",
+    "tenantId": "01",
+    "orderNumber": "LBN-1053",
+    "pickupToken": "Token #05",
+    "serviceType": "Dine in",
+    "tableId": "6b111174fa6b7b69ac2a86c7",
+    "tableNumber": "T1 new",
+    "tableNames": [
+      "T1 new"
+    ],
+    "billNumber": "BILL-LBN-1053",
+    "items": [
+      {
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "notes": "",
+        "_id": "6b111e14e1bb931513677c7d"
+      }
+    ],
+    "subtotal": 150,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 7.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "78a7d69a-0bae-46c3-8c7d-15c7c23ce2b3",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b111e14e1bb931513677c7e"
+      }
+    ],
+    "total": 158,
+    "paymentMethod": "Cash",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": 0,
+    "changeDue": 0,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1053-1",
+        "printedAt": "2026-12-03T07:45:24.947Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b111e14e1bb931513677c80"
+          }
+        ],
+        "_id": "6b111e14e1bb931513677c7f"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:45:24.995Z",
+    "updatedAt": "2026-12-03T07:46:05.676Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1052",
+    "pickupToken": "Token #04",
+    "serviceType": "Takeaway",
+    "tableId": null,
+    "tableNumber": null,
+    "tableNames": [],
+    "billNumber": "BILL-LBN-1052",
+    "items": [
+      {
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 2,
+        "total": 300,
+        "notes": "",
+        "_id": "6b111db4e1bb931513677a80"
+      }
+    ],
+    "subtotal": 300,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 15,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "1b0f498b-628e-4dc9-ba48-68b8e3016231",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 2,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b111db4e1bb931513677a81"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 315,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1052-1",
+        "printedAt": "2026-12-03T07:43:48.933Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 2,
+            "total": 300,
+            "notes": "",
+            "_id": "6b111db4e1bb931513677a83"
+          }
+        ],
+        "_id": "6b111db4e1bb931513677a82"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "_id": "6b111db4e1bb931513677a62",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:43:48.940Z",
+    "updatedAt": "2026-12-03T07:43:48.940Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "NexPOS",
+      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
+      "phone": "+91 98765 43210",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b111d2753defe26ceba66fd",
+    "tenantId": "shop_workflow_test_99",
+    "orderNumber": "LBN-1003",
+    "pickupToken": "Token #03",
+    "serviceType": "Dine in",
+    "tableId": "6b111d2353defe26ceba6655",
+    "tableNumber": "T1",
+    "tableNames": [
+      "T1"
+    ],
+    "billNumber": "",
+    "items": [
+      {
+        "product": "6b111d2353defe26ceba6641",
+        "itemType": "product",
+        "name": "Test Burger",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "notes": "Less spicy",
+        "_id": "6b111d2853defe26ceba670a"
+      }
+    ],
+    "subtotal": 150,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 8,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b111d2353defe26ceba6641",
+        "ingredientName": "Test Burger",
+        "recipeName": "",
+        "soldItemName": "Test Burger",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "piece",
+        "_id": "6b111d2853defe26ceba670b"
+      }
+    ],
+    "total": 158,
+    "paymentMethod": "Pending",
+    "paymentStatus": "CANCELLED",
+    "orderStatus": "CANCELLED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "Merged into LBN-1002",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1003-1",
+        "printedAt": "2026-12-03T07:41:28.052Z",
+        "notes": "",
+        "addedBy": "Test cashier",
+        "items": [
+          {
+            "name": "Test Burger",
+            "category": "",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "Less spicy",
+            "_id": "6b111d2853defe26ceba670d"
+          }
+        ],
+        "_id": "6b111d2853defe26ceba670c"
+      }
+    ],
+    "mergedIntoOrderId": "6b111d2453defe26ceba6694",
+    "mergedIntoOrderNumber": "LBN-1002",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:41:28.100Z",
+    "updatedAt": "2026-12-03T07:41:28.484Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "NexPOS",
+      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
+      "phone": "+91 98765 43210",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b111d2453defe26ceba6694",
+    "tenantId": "shop_workflow_test_99",
     "orderNumber": "LBN-1002",
     "pickupToken": "Token #02",
+    "serviceType": "Dine in",
+    "tableId": "6b111d2353defe26ceba665e",
+    "tableNumber": "T2",
+    "tableNames": [
+      "T2"
+    ],
+    "billNumber": "BILL-LBN-1002",
+    "items": [
+      {
+        "product": "6b111d2353defe26ceba6641",
+        "itemType": "product",
+        "name": "Test Burger",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 2,
+        "total": 300,
+        "notes": "Less spicy",
+        "_id": "6b111d2553defe26ceba66a1"
+      },
+      {
+        "product": "6b111d2353defe26ceba6647",
+        "itemType": "product",
+        "name": "Test Latte",
+        "refundedQuantity": 0,
+        "price": 120,
+        "quantity": 2,
+        "total": 240,
+        "notes": "Hot",
+        "_id": "6b111d2553defe26ceba66c1"
+      }
+    ],
+    "subtotal": 540,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 27,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b111d2353defe26ceba6641",
+        "ingredientName": "Test Burger",
+        "recipeName": "",
+        "soldItemName": "Test Burger",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "piece",
+        "_id": "6b111d2553defe26ceba66a2"
+      },
+      {
+        "productId": "6b111d2353defe26ceba6647",
+        "ingredientName": "Test Latte",
+        "recipeName": "",
+        "soldItemName": "Test Latte",
+        "soldQuantity": 2,
+        "deductedQuantity": 2,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "piece",
+        "_id": "6b111d2553defe26ceba66c2"
+      },
+      {
+        "productId": "6b111d2353defe26ceba6641",
+        "ingredientName": "Test Burger",
+        "recipeName": "",
+        "soldItemName": "Test Burger",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "piece",
+        "_id": "6b111d2853defe26ceba670b"
+      }
+    ],
+    "total": 567,
+    "paymentMethod": "Cash",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": 1000,
+    "changeDue": 400,
+    "kitchenNotes": "Round 2",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1002-1",
+        "printedAt": "2026-12-03T07:41:25.135Z",
+        "notes": "",
+        "addedBy": "Test cashier",
+        "items": [
+          {
+            "name": "Test Burger",
+            "category": "",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "Less spicy",
+            "_id": "6b111d2553defe26ceba66a4"
+          }
+        ],
+        "_id": "6b111d2553defe26ceba66a3"
+      },
+      {
+        "kotNumber": "KOT-LBN-1002-2",
+        "printedAt": "2026-12-03T07:41:25.994Z",
+        "notes": "Round 2",
+        "addedBy": "Test cashier",
+        "items": [
+          {
+            "name": "Test Latte",
+            "category": "",
+            "price": 120,
+            "quantity": 2,
+            "total": 240,
+            "notes": "Hot",
+            "_id": "6b111d2553defe26ceba66c4"
+          }
+        ],
+        "_id": "6b111d2553defe26ceba66c3"
+      },
+      {
+        "kotNumber": "KOT-LBN-1003-1",
+        "printedAt": "2026-12-03T07:41:28.052Z",
+        "notes": "From LBN-1003",
+        "addedBy": "Test cashier",
+        "items": [
+          {
+            "name": "Test Burger",
+            "category": "",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "Less spicy",
+            "_id": "6b111d2853defe26ceba670d"
+          }
+        ],
+        "_id": "6b111d2853defe26ceba6725"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [
+      {
+        "fromTableId": "6b111d2353defe26ceba6655",
+        "fromTableName": "T1",
+        "toTableId": "6b111d2353defe26ceba665e",
+        "toTableName": "T2",
+        "transferredAt": "2026-12-03T07:41:26.343Z",
+        "transferredBy": "Test cashier",
+        "_id": "6b111d2653defe26ceba66d6"
+      }
+    ],
+    "mergedFromOrders": [
+      {
+        "orderId": "6b111d2753defe26ceba66fd",
+        "orderNumber": "LBN-1003",
+        "tableId": "6b111d2353defe26ceba6655",
+        "tableNumber": "T1",
+        "total": 158,
+        "mergedAt": "2026-12-03T07:41:28.431Z",
+        "_id": "6b111d2853defe26ceba6727"
+      }
+    ],
+    "createdAt": "2026-12-03T07:41:25.182Z",
+    "updatedAt": "2026-12-03T07:41:29.644Z",
+    "__v": 3
+  },
+  {
+    "tenantId": "shop_workflow_test_99",
+    "orderNumber": "LBN-1001",
+    "pickupToken": "Token #01",
+    "serviceType": "Takeaway",
+    "tableId": null,
+    "tableNumber": null,
+    "tableNames": [],
+    "billNumber": "BILL-LBN-1001",
+    "items": [
+      {
+        "product": "6b111d2353defe26ceba6641",
+        "itemType": "product",
+        "name": "Test Burger",
+        "category": "Burgers",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 2,
+        "total": 300,
+        "notes": "",
+        "_id": "6b111d2453defe26ceba6686"
+      }
+    ],
+    "subtotal": 300,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 15,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b111d2353defe26ceba6641",
+        "ingredientName": "Test Burger",
+        "recipeName": "",
+        "soldItemName": "Test Burger",
+        "soldQuantity": 2,
+        "deductedQuantity": 2,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "piece",
+        "_id": "6b111d2453defe26ceba6687"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "NexPOS",
+      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
+      "phone": "+91 98765 43210",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 315,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1001-1",
+        "printedAt": "2026-12-03T07:41:24.542Z",
+        "notes": "",
+        "addedBy": "Test cashier",
+        "items": [
+          {
+            "name": "Test Burger",
+            "category": "Burgers",
+            "price": 150,
+            "quantity": 2,
+            "total": 300,
+            "notes": "",
+            "_id": "6b111d2453defe26ceba6689"
+          }
+        ],
+        "_id": "6b111d2453defe26ceba6688"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "_id": "6b111d2453defe26ceba667c",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:41:24.552Z",
+    "updatedAt": "2026-12-03T07:41:24.552Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b111b3cbb0358279c7bcc2b",
+    "tenantId": "01",
+    "orderNumber": "LBN-1051",
+    "pickupToken": "Token #03",
+    "serviceType": "Dine in",
+    "tableId": "6b11118bfa6b7b69ac2a8a79",
+    "tableNumber": "T3",
+    "tableNames": [
+      "T3"
+    ],
+    "billNumber": "BILL-LBN-1051",
+    "items": [
+      {
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "notes": "",
+        "_id": "6b111b3cbb0358279c7bcc47"
+      }
+    ],
+    "subtotal": 150,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 7.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "04e9d24a-cf14-4639-b025-72e65c673d62",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b111b3cbb0358279c7bcc48"
+      }
+    ],
+    "total": 158,
+    "paymentMethod": "Cash",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": 0,
+    "changeDue": 0,
+    "kitchenNotes": "",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1051-1",
+        "printedAt": "2026-12-03T07:33:16.749Z",
+        "notes": "",
+        "addedBy": "adnan",
+        "items": [
+          {
+            "name": "buger",
+            "category": "Main Course",
+            "price": 150,
+            "quantity": 1,
+            "total": 150,
+            "notes": "",
+            "_id": "6b111b3cbb0358279c7bcc4a"
+          }
+        ],
+        "_id": "6b111b3cbb0358279c7bcc49"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-03T07:33:16.799Z",
+    "updatedAt": "2026-12-03T07:45:49.255Z",
+    "__v": 0
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "tableNames": [],
+    "billNumber": "BILL-LBN-1050",
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "_id": "6b11146ffa6b7b69ac2ad808",
+    "tenantId": "01",
+    "orderNumber": "LBN-1050",
+    "pickupToken": "Token #02",
+    "serviceType": "Dine in",
+    "tableId": "6b111182fa6b7b69ac2a8914",
+    "tableNumber": "T2",
+    "items": [
+      {
+        "notes": "",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "_id": "6b11146ffa6b7b69ac2ad822"
+      }
+    ],
+    "subtotal": 150,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 7.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "9bec2d48-56b3-4afc-b2cc-c12771777a22",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b11146ffa6b7b69ac2ad823"
+      }
+    ],
+    "total": 158,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "createdAt": "2026-12-03T07:04:15.382Z",
+    "updatedAt": "2026-12-03T07:43:32.975Z",
+    "__v": 1,
+    "kotRecords": [],
+    "transferHistory": [],
+    "mergedFromOrders": []
+  },
+  {
+    "billingDetails": {
+      "businessName": "NexPOS",
+      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
+      "phone": "+91 98765 43210",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b1110644523e55eb7e02583",
+    "tenantId": "shop_test_verify_01",
+    "orderNumber": "LBN-1002",
+    "pickupToken": "Token #02",
+    "serviceType": "Dine in",
+    "tableId": "6b1110624523e55eb7e0253d",
+    "tableNumber": "Table 01",
+    "items": [
+      {
+        "product": "6b1110614523e55eb7e024fe",
+        "itemType": "product",
+        "name": "Vanilla Ice Cream",
+        "category": "Ice Cream",
+        "refundedQuantity": 0,
+        "price": 100,
+        "quantity": 2,
+        "total": 200,
+        "_id": "6b1110644523e55eb7e02590"
+      }
+    ],
+    "subtotal": 200,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 10,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b1110614523e55eb7e024fe",
+        "ingredientName": "Vanilla Ice Cream",
+        "recipeName": "",
+        "soldItemName": "Vanilla Ice Cream",
+        "soldQuantity": 2,
+        "deductedQuantity": 2,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "piece",
+        "_id": "6b1110644523e55eb7e02591"
+      }
+    ],
+    "total": 210,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "createdAt": "2026-12-03T06:47:00.741Z",
+    "updatedAt": "2026-12-03T06:47:01.459Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "shop_test_verify_01",
+    "orderNumber": "LBN-1001",
+    "pickupToken": "Token #01",
+    "serviceType": "Takeaway",
+    "tableId": null,
+    "tableNumber": null,
+    "items": [
+      {
+        "product": "6b1110614523e55eb7e024fe",
+        "itemType": "product",
+        "name": "Vanilla Ice Cream",
+        "category": "Ice Cream",
+        "refundedQuantity": 0,
+        "price": 100,
+        "quantity": 1,
+        "total": 100,
+        "_id": "6b1110614523e55eb7e02525"
+      }
+    ],
+    "subtotal": 100,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b1110614523e55eb7e024fe",
+        "ingredientName": "Vanilla Ice Cream",
+        "recipeName": "",
+        "soldItemName": "Vanilla Ice Cream",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "piece",
+        "_id": "6b1110614523e55eb7e02526"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "NexPOS",
+      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
+      "phone": "+91 98765 43210",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 105,
+    "paymentMethod": "Cash",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b1110614523e55eb7e02513",
+    "createdAt": "2026-12-03T06:46:57.927Z",
+    "updatedAt": "2026-12-03T06:46:57.927Z",
+    "__v": 0
+  },
+  {
+    "_id": "mem_ord_1796280320202",
+    "tenantId": "shop_test_verify_01",
+    "orderNumber": "LBN-1031",
+    "pickupToken": "Token #31",
+    "serviceType": "Dine in",
+    "tableNumber": "Table 01",
+    "items": [
+      {
+        "product": "prod_1796280320189",
+        "itemType": "product",
+        "name": "Vanilla Ice Cream",
+        "price": 100,
+        "quantity": 2,
+        "total": 200
+      }
+    ],
+    "subtotal": 200,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 10,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "deductedMovements": [
+      {
+        "productId": "prod_1796280320189",
+        "ingredientName": "Vanilla Ice Cream",
+        "recipeName": "",
+        "soldItemName": "Vanilla Ice Cream",
+        "soldQuantity": 2,
+        "deductedQuantity": 2,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "piece"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "NexPOS",
+      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
+      "phone": "+91 98765 43210",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 210,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "COMPLETED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "createdAt": "2026-12-03T06:45:20.203Z",
+    "updatedAt": "2026-12-03T06:45:20.203Z"
+  },
+  {
+    "_id": "mem_ord_1796280320193",
+    "tenantId": "shop_test_verify_01",
+    "orderNumber": "LBN-1030",
+    "pickupToken": "Token #30",
     "serviceType": "Takeaway",
     "tableNumber": null,
     "items": [
       {
-        "name": "Kulfi Ice Cream",
-        "category": "Dessert",
-        "price": 750,
+        "product": "prod_1796280320189",
+        "itemType": "product",
+        "name": "Vanilla Ice Cream",
+        "price": 100,
         "quantity": 1,
+        "total": 100
+      }
+    ],
+    "subtotal": 100,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "deductedMovements": [
+      {
+        "productId": "prod_1796280320189",
+        "ingredientName": "Vanilla Ice Cream",
+        "recipeName": "",
+        "soldItemName": "Vanilla Ice Cream",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "piece"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "NexPOS",
+      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
+      "phone": "+91 98765 43210",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 105,
+    "paymentMethod": "Cash",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "createdAt": "2026-12-03T06:45:20.194Z",
+    "updatedAt": "2026-12-03T06:45:20.194Z"
+  },
+  {
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "_id": "6b11025fe4669b6285ad6207",
+    "tenantId": "01",
+    "orderNumber": "LBN-1049",
+    "pickupToken": "Token #01",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 1,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "_id": "6b11025fe4669b6285ad6239"
+      }
+    ],
+    "subtotal": 150,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 7.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": true,
+    "idempotencyKey": "4ff7ad0d-9e5c-475e-a734-635306d93753",
+    "refundedAmount": 158,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 1,
+        "unit": "kg",
+        "_id": "6b11025fe4669b6285ad623a"
+      }
+    ],
+    "total": 158,
+    "paymentMethod": "Card",
+    "paymentStatus": "REFUNDED",
+    "orderStatus": "REFUNDED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "Refund: no time (Store Administrator)",
+    "createdAt": "2026-12-03T05:47:11.341Z",
+    "updatedAt": "2026-12-03T05:47:48.949Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1048",
+    "pickupToken": "Token #26",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "_id": "6b0fa88bff2fd3fe4ee082a0"
+      }
+    ],
+    "subtotal": 150,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 7.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "9ee2ba3e-ea82-43c6-8033-34d091bcebac",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa88bff2fd3fe4ee082a1"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 158,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa88bff2fd3fe4ee08270",
+    "createdAt": "2026-12-02T05:11:39.460Z",
+    "updatedAt": "2026-12-02T05:11:39.460Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1047",
+    "pickupToken": "Token #25",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 2,
+        "total": 300,
+        "_id": "6b0fa883ff2fd3fe4ee07fd0"
+      }
+    ],
+    "subtotal": 300,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 15,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "9c84c704-918c-4f43-84b2-320fba9e6873",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 2,
+        "deductedQuantity": 2,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa883ff2fd3fe4ee07fd1"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 315,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa883ff2fd3fe4ee07fa2",
+    "createdAt": "2026-12-02T05:11:31.933Z",
+    "updatedAt": "2026-12-02T05:11:31.933Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1046",
+    "pickupToken": "Token #24",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 6,
+        "total": 900,
+        "_id": "6b0fa879ff2fd3fe4ee07c80"
+      }
+    ],
+    "subtotal": 900,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 45,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "160a441a-6e32-4923-b399-015121e340ea",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 6,
+        "deductedQuantity": 6,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa879ff2fd3fe4ee07c81"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 945,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa879ff2fd3fe4ee07bef",
+    "createdAt": "2026-12-02T05:11:21.353Z",
+    "updatedAt": "2026-12-02T05:11:21.353Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1045",
+    "pickupToken": "Token #23",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 3,
+        "total": 450,
+        "_id": "6b0fa85cff2fd3fe4ee06d95"
+      }
+    ],
+    "subtotal": 450,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 22.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "4ad42674-14c6-40f0-b8cc-b2d6f139063e",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 3,
+        "deductedQuantity": 3,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa85cff2fd3fe4ee06d96"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 473,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa85cff2fd3fe4ee06d6b",
+    "createdAt": "2026-12-02T05:10:52.793Z",
+    "updatedAt": "2026-12-02T05:10:52.793Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1044",
+    "pickupToken": "Token #22",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 1,
+        "total": 150,
+        "_id": "6b0fa84eff2fd3fe4ee061f4"
+      }
+    ],
+    "subtotal": 150,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 7.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "cae0317e-7753-4f0b-b43e-06e495011600",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa84eff2fd3fe4ee061f5"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 158,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa84dff2fd3fe4ee061cc",
+    "createdAt": "2026-12-02T05:10:38.276Z",
+    "updatedAt": "2026-12-02T05:10:38.276Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1043",
+    "pickupToken": "Token #21",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "product": "6b0f9eaaff2fd3fe4edfafc3",
+        "itemType": "product",
+        "name": "milk",
+        "category": "qdw",
+        "refundedQuantity": 0,
+        "price": 45,
+        "quantity": 1,
+        "total": 45,
+        "_id": "6b0fa847ff2fd3fe4ee0611f"
+      }
+    ],
+    "subtotal": 45,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 2.25,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "2d62395d-47b9-4b11-809b-597edaa56daf",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeName": "",
+        "soldItemName": "milk",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b0fa847ff2fd3fe4ee06120"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 47,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa847ff2fd3fe4ee06108",
+    "createdAt": "2026-12-02T05:10:31.443Z",
+    "updatedAt": "2026-12-02T05:10:31.443Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1042",
+    "pickupToken": "Token #20",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 3,
+        "total": 450,
+        "_id": "6b0fa6d2ff2fd3fe4ee047da"
+      }
+    ],
+    "subtotal": 450,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 22.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "157d35fc-776a-4fdb-a491-25e268a8901d",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 3,
+        "deductedQuantity": 3,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa6d2ff2fd3fe4ee047db"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 473,
+    "paymentMethod": "Card",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa6d2ff2fd3fe4ee047b4",
+    "createdAt": "2026-12-02T05:04:18.944Z",
+    "updatedAt": "2026-12-02T05:04:18.944Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1041",
+    "pickupToken": "Token #19",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 26,
+        "total": 3900,
+        "_id": "6b0fa6baff2fd3fe4ee04339"
+      }
+    ],
+    "subtotal": 3900,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 195,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "edd101db-1e38-45cf-931c-38e52aee010b",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 26,
+        "deductedQuantity": 26,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa6baff2fd3fe4ee0433a"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 4095,
+    "paymentMethod": "Card",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa6baff2fd3fe4ee04315",
+    "createdAt": "2026-12-02T05:03:54.725Z",
+    "updatedAt": "2026-12-02T05:03:54.725Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1040",
+    "pickupToken": "Token #18",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 7,
+        "total": 1050,
+        "_id": "6b0fa6acff2fd3fe4ee03e27"
+      }
+    ],
+    "subtotal": 1050,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 52.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "22c33dd6-e84e-454f-9a80-e174543eb074",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 7,
+        "deductedQuantity": 7,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa6acff2fd3fe4ee03e28"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 1103,
+    "paymentMethod": "Card",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa6acff2fd3fe4ee03e05",
+    "createdAt": "2026-12-02T05:03:40.827Z",
+    "updatedAt": "2026-12-02T05:03:40.827Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1039",
+    "pickupToken": "Token #17",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 17,
+        "total": 2550,
+        "_id": "6b0fa684ff2fd3fe4ee03798"
+      }
+    ],
+    "subtotal": 2550,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 127.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "09e1c94d-4196-440f-86ca-4e4d887f63d1",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 17,
+        "deductedQuantity": 0.0085,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa684ff2fd3fe4ee03799"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 2678,
+    "paymentMethod": "Card",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa683ff2fd3fe4ee0373a",
+    "createdAt": "2026-12-02T05:03:00.076Z",
+    "updatedAt": "2026-12-02T05:03:00.076Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1038",
+    "pickupToken": "Token #16",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 5,
         "total": 750,
-        "_id": "6b0d272070249088288ab6c4"
+        "_id": "6b0fa66fff2fd3fe4ee0302a"
       }
     ],
     "subtotal": 750,
@@ -311,431 +2980,1016 @@
     "taxPricingType": "exclusive",
     "gstEnabled": true,
     "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "e27ddc11-f72d-4141-be53-eedbd2dcf658",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 5,
+        "deductedQuantity": 0.0025,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa66fff2fd3fe4ee0302b"
+      }
+    ],
     "billingDetails": {
-      "businessName": "NexPOS",
-      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
-      "phone": "+91 98765 43210",
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
       "gstin": "29ABCDE1234F1Z5",
-      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
-      "paperSize": "80mm"
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
     },
-    "total": 750,
+    "total": 788,
+    "paymentMethod": "Card",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa66fff2fd3fe4ee0300c",
+    "createdAt": "2026-12-02T05:02:39.549Z",
+    "updatedAt": "2026-12-02T05:02:39.549Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1037",
+    "pickupToken": "Token #15",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 5,
+        "total": 750,
+        "_id": "6b0fa65eff2fd3fe4ee02be3"
+      }
+    ],
+    "subtotal": 750,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 37.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "b8f457cc-db13-4d8a-a65a-34e680f3b856",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 5,
+        "deductedQuantity": 0.0025,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa65eff2fd3fe4ee02be4"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 788,
+    "paymentMethod": "Card",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa65eff2fd3fe4ee02bc7",
+    "createdAt": "2026-12-02T05:02:22.345Z",
+    "updatedAt": "2026-12-02T05:02:22.345Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1036",
+    "pickupToken": "Token #14",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 42,
+        "total": 6300,
+        "_id": "6b0fa5ceff2fd3fe4ee01889"
+      }
+    ],
+    "subtotal": 6300,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 315,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "83553caf-9b63-4ada-8e09-141e2ebf85bb",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 42,
+        "deductedQuantity": 0.021,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa5ceff2fd3fe4ee0188a"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 6615,
+    "paymentMethod": "Card",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa5ceff2fd3fe4ee0186f",
+    "createdAt": "2026-12-02T04:59:58.678Z",
+    "updatedAt": "2026-12-02T04:59:58.678Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1035",
+    "pickupToken": "Token #13",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 67,
+        "total": 10050,
+        "_id": "6b0fa57aff2fd3fe4ee00b47"
+      }
+    ],
+    "subtotal": 10050,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 502.5,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "3626cd4a-2682-42b5-84fe-63c99dc8f520",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 67,
+        "deductedQuantity": 0.0335,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa57aff2fd3fe4ee00b48"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 10553,
+    "paymentMethod": "Card",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa57aff2fd3fe4ee00b2f",
+    "createdAt": "2026-12-02T04:58:34.860Z",
+    "updatedAt": "2026-12-02T04:58:34.860Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1034",
+    "pickupToken": "Token #12",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 40,
+        "total": 6000,
+        "_id": "6b0fa561ff2fd3fe4ee0061f"
+      }
+    ],
+    "subtotal": 6000,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 300,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "eb5995cc-6778-418f-b25e-000debffa64e",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 40,
+        "deductedQuantity": 0.02,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa561ff2fd3fe4ee00620"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 6300,
     "paymentMethod": "UPI",
     "paymentStatus": "PAID",
     "orderStatus": "CONFIRMED",
     "cashTendered": null,
     "changeDue": null,
     "kitchenNotes": "",
-    "_id": "6b0d272070249088288ab6c3",
-    "createdAt": "2026-11-30T07:34:56.163Z",
-    "updatedAt": "2026-11-30T07:34:56.163Z",
+    "_id": "6b0fa561ff2fd3fe4ee00609",
+    "createdAt": "2026-12-02T04:58:09.528Z",
+    "updatedAt": "2026-12-02T04:58:09.528Z",
     "__v": 0
   },
   {
-    "tenantId": "shop_test_active_1796024094838",
-    "orderNumber": "LBN-1001",
-    "pickupToken": "Token #01",
-    "serviceType": "Dine in",
-    "tableNumber": "Table 1",
+    "tenantId": "01",
+    "orderNumber": "LBN-1033",
+    "pickupToken": "Token #11",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
     "items": [
       {
-        "name": "Test Dessert",
-        "category": "Dessert",
-        "price": 500,
-        "quantity": 1,
-        "total": 500,
-        "_id": "6b0d271f70249088288ab6b3"
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 38,
+        "total": 5700,
+        "_id": "6b0fa547ff2fd3fe4ee00290"
       }
     ],
-    "subtotal": 500,
+    "subtotal": 5700,
     "discount": 0,
     "discountPercent": 0,
-    "tax": 25,
+    "tax": 285,
     "taxRate": 5,
     "taxPricingType": "exclusive",
     "gstEnabled": true,
     "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "24bf2c66-d052-44f4-944e-879c0d176415",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 38,
+        "deductedQuantity": 0.019,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa547ff2fd3fe4ee00291"
+      }
+    ],
     "billingDetails": {
-      "businessName": "NexPOS",
-      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
-      "phone": "+91 98765 43210",
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
       "gstin": "29ABCDE1234F1Z5",
-      "receiptFooter": "Thank you for choosing NexPOS! Visit again.",
-      "paperSize": "80mm"
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
     },
-    "total": 500,
-    "paymentMethod": "Cash",
+    "total": 5985,
+    "paymentMethod": "UPI",
     "paymentStatus": "PAID",
     "orderStatus": "CONFIRMED",
     "cashTendered": null,
     "changeDue": null,
     "kitchenNotes": "",
-    "_id": "6b0d271f70249088288ab6b2",
-    "createdAt": "2026-11-30T07:34:55.569Z",
-    "updatedAt": "2026-11-30T07:34:55.569Z",
+    "_id": "6b0fa547ff2fd3fe4ee0027c",
+    "createdAt": "2026-12-02T04:57:43.786Z",
+    "updatedAt": "2026-12-02T04:57:43.786Z",
     "__v": 0
   },
   {
-    "_id": "mem_ord_1796014460932",
-    "tenantId": "002",
-    "orderNumber": "LBN-1009",
+    "tenantId": "01",
+    "orderNumber": "LBN-1032",
+    "pickupToken": "Token #10",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 22,
+        "total": 3300,
+        "_id": "6b0fa4f8ff2fd3fe4edff99b"
+      }
+    ],
+    "subtotal": 3300,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 165,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "3a19f835-8224-4279-b7a2-a6443c70a31d",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 22,
+        "deductedQuantity": 0.011,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa4f8ff2fd3fe4edff99c"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 3465,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0fa4f7ff2fd3fe4edff989",
+    "createdAt": "2026-12-02T04:56:24.056Z",
+    "updatedAt": "2026-12-02T04:56:24.056Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1031",
     "pickupToken": "Token #09",
     "serviceType": "Takeaway",
     "tableNumber": null,
     "items": [
       {
-        "name": "Belgian Chocolate Waffle",
-        "category": "Dessert",
-        "price": 180,
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
         "quantity": 1,
-        "total": 180
-      },
-      {
-        "name": "Nutella Cheesecake Slice",
-        "category": "Dessert",
-        "price": 220,
-        "quantity": 1,
-        "total": 220
+        "total": 150,
+        "_id": "6b0fa4dfff2fd3fe4edff63d"
       }
     ],
-    "subtotal": 400,
+    "subtotal": 150,
     "discount": 0,
     "discountPercent": 0,
-    "tax": 20,
+    "tax": 7.5,
     "taxRate": 5,
     "taxPricingType": "exclusive",
     "gstEnabled": true,
     "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "4b23880f-6af9-4b70-84c1-8ac52d6f3c2d",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.0005,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa4dfff2fd3fe4edff63e"
+      }
+    ],
     "billingDetails": {
-      "businessName": "NexPOS",
-      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
-      "phone": "+91 98765 43210",
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
       "gstin": "29ABCDE1234F1Z5",
-      "receiptFooter": "Thank you for indulging in artisanal desserts & laban! Visit again.",
-      "paperSize": "80mm"
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
     },
-    "total": 420,
-    "paymentMethod": "Card",
+    "total": 158,
+    "paymentMethod": "UPI",
     "paymentStatus": "PAID",
     "orderStatus": "CONFIRMED",
     "cashTendered": null,
     "changeDue": null,
     "kitchenNotes": "",
-    "createdAt": "2026-11-30T04:54:20.932Z",
-    "updatedAt": "2026-11-30T04:54:20.932Z"
+    "_id": "6b0fa4dfff2fd3fe4edff62d",
+    "createdAt": "2026-12-02T04:55:59.804Z",
+    "updatedAt": "2026-12-02T04:55:59.804Z",
+    "__v": 0
   },
   {
-    "_id": "mem_ord_1796014438661",
-    "tenantId": "002",
-    "orderNumber": "LBN-1008",
+    "tenantId": "01",
+    "orderNumber": "LBN-1030",
     "pickupToken": "Token #08",
     "serviceType": "Takeaway",
     "tableNumber": null,
     "items": [
       {
-        "name": "Nutella Cheesecake Slice",
-        "category": "Dessert",
-        "price": 220,
-        "quantity": 3,
-        "total": 660
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 2,
+        "total": 300,
+        "_id": "6b0fa0d5ff2fd3fe4edfe112"
       }
     ],
-    "subtotal": 660,
+    "subtotal": 300,
     "discount": 0,
     "discountPercent": 0,
-    "tax": 33,
+    "tax": 15,
     "taxRate": 5,
     "taxPricingType": "exclusive",
     "gstEnabled": true,
     "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "d02683a1-f565-4606-b517-b32b726af7be",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 2,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b0fa0d5ff2fd3fe4edfe113"
+      }
+    ],
     "billingDetails": {
-      "businessName": "NexPOS",
-      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
-      "phone": "+91 98765 43210",
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
       "gstin": "29ABCDE1234F1Z5",
-      "receiptFooter": "Thank you for indulging in artisanal desserts & laban! Visit again.",
-      "paperSize": "80mm"
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
     },
-    "total": 693,
-    "paymentMethod": "Cash",
+    "total": 315,
+    "paymentMethod": "UPI",
     "paymentStatus": "PAID",
     "orderStatus": "CONFIRMED",
     "cashTendered": null,
-    "changeDue": 0,
+    "changeDue": null,
     "kitchenNotes": "",
-    "createdAt": "2026-11-30T04:53:58.661Z",
-    "updatedAt": "2026-11-30T04:53:58.661Z"
+    "_id": "6b0fa0d5ff2fd3fe4edfe0fc",
+    "createdAt": "2026-12-02T04:38:45.682Z",
+    "updatedAt": "2026-12-02T04:38:45.682Z",
+    "__v": 0
   },
   {
-    "_id": "mem_ord_1796014346793",
-    "tenantId": "002",
-    "orderNumber": "LBN-1007",
+    "tenantId": "01",
+    "orderNumber": "LBN-1029",
     "pickupToken": "Token #07",
     "serviceType": "Takeaway",
     "tableNumber": null,
     "items": [
       {
-        "name": "Belgian Chocolate Waffle",
-        "category": "Dessert",
-        "price": 180,
-        "quantity": 1,
-        "total": 180
-      },
-      {
-        "name": "Nutella Cheesecake Slice",
-        "category": "Dessert",
-        "price": 220,
-        "quantity": 1,
-        "total": 220
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 4,
+        "total": 600,
+        "_id": "6b0fa0c5ff2fd3fe4edfdc5a"
       }
     ],
-    "subtotal": 400,
+    "subtotal": 600,
     "discount": 0,
     "discountPercent": 0,
-    "tax": 20,
+    "tax": 30,
     "taxRate": 5,
     "taxPricingType": "exclusive",
     "gstEnabled": true,
     "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "ed8783fd-ceac-41b8-8ebd-3b66caf9623e",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 4,
+        "deductedQuantity": 2,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b0fa0c5ff2fd3fe4edfdc5b"
+      }
+    ],
     "billingDetails": {
-      "businessName": "NexPOS",
-      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
-      "phone": "+91 98765 43210",
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
       "gstin": "29ABCDE1234F1Z5",
-      "receiptFooter": "Thank you for indulging in artisanal desserts & laban! Visit again.",
-      "paperSize": "80mm"
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
     },
-    "total": 420,
+    "total": 630,
     "paymentMethod": "UPI",
     "paymentStatus": "PAID",
     "orderStatus": "CONFIRMED",
     "cashTendered": null,
     "changeDue": null,
     "kitchenNotes": "",
-    "createdAt": "2026-11-30T04:52:26.793Z",
-    "updatedAt": "2026-11-30T04:52:26.793Z"
+    "_id": "6b0fa0c5ff2fd3fe4edfdc46",
+    "createdAt": "2026-12-02T04:38:29.879Z",
+    "updatedAt": "2026-12-02T04:38:29.879Z",
+    "__v": 0
   },
   {
-    "_id": "mem_ord_1796010649939",
-    "tenantId": "shop_laban_01",
-    "orderNumber": "LBN-1006",
+    "tenantId": "01",
+    "orderNumber": "LBN-1028",
     "pickupToken": "Token #06",
-    "serviceType": "Dine in",
-    "tableNumber": "Table 4",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
     "items": [
       {
-        "name": "Pistachio Kunafa Bowl",
-        "category": "Dessert",
-        "price": 270,
-        "quantity": 2,
-        "total": 540
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 3,
+        "total": 450,
+        "_id": "6b0fa0bbff2fd3fe4edfdab0"
       }
     ],
-    "subtotal": 540,
+    "subtotal": 450,
     "discount": 0,
     "discountPercent": 0,
-    "tax": 27,
+    "tax": 22.5,
     "taxRate": 5,
     "taxPricingType": "exclusive",
     "gstEnabled": true,
     "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "fec9bd67-ae1a-4fca-9b2f-bd08773be915",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 3,
+        "deductedQuantity": 1.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b0fa0bbff2fd3fe4edfdab1"
+      }
+    ],
     "billingDetails": {
-      "businessName": "NexPOS",
-      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
-      "phone": "+91 98765 43210",
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
       "gstin": "29ABCDE1234F1Z5",
-      "receiptFooter": "Thank you for indulging in artisanal desserts & laban! Visit again.",
-      "paperSize": "80mm"
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
     },
-    "total": 567,
-    "paymentMethod": "Cash",
+    "total": 473,
+    "paymentMethod": "UPI",
     "paymentStatus": "PAID",
     "orderStatus": "CONFIRMED",
-    "cashTendered": 600,
-    "changeDue": 33,
+    "cashTendered": null,
+    "changeDue": null,
     "kitchenNotes": "",
-    "createdAt": "2026-11-30T03:50:49.939Z",
-    "updatedAt": "2026-11-30T03:50:49.939Z"
+    "_id": "6b0fa0bbff2fd3fe4edfda9e",
+    "createdAt": "2026-12-02T04:38:19.620Z",
+    "updatedAt": "2026-12-02T04:38:19.620Z",
+    "__v": 0
   },
   {
-    "_id": "mem_ord_1796010638507",
-    "tenantId": "shop_laban_01",
-    "orderNumber": "LBN-1005",
+    "tenantId": "01",
+    "orderNumber": "LBN-1027",
     "pickupToken": "Token #05",
     "serviceType": "Takeaway",
     "tableNumber": null,
     "items": [
       {
-        "name": "Classic Belgian Waffle",
-        "category": "Dessert",
-        "price": 220,
-        "quantity": 2,
-        "total": 440
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 5,
+        "total": 750,
+        "_id": "6b0fa0a8ff2fd3fe4edfd6d3"
       }
     ],
-    "subtotal": 440,
+    "subtotal": 750,
     "discount": 0,
     "discountPercent": 0,
-    "tax": 22,
+    "tax": 37.5,
     "taxRate": 5,
     "taxPricingType": "exclusive",
     "gstEnabled": true,
     "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "f7090c7d-47e9-4afb-b27d-2285679fa1ae",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 5,
+        "deductedQuantity": 0.0025,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa0a8ff2fd3fe4edfd6d4"
+      }
+    ],
     "billingDetails": {
-      "businessName": "NexPOS",
-      "address": "Shop 4, Ground Floor, Food Street, Indiranagar, Bengaluru, Karnataka 560038",
-      "phone": "+91 98765 43210",
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
       "gstin": "29ABCDE1234F1Z5",
-      "receiptFooter": "Thank you for indulging in artisanal desserts & laban! Visit again.",
-      "paperSize": "80mm"
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
     },
-    "total": 462,
+    "total": 788,
     "paymentMethod": "UPI",
     "paymentStatus": "PAID",
     "orderStatus": "CONFIRMED",
     "cashTendered": null,
     "changeDue": null,
     "kitchenNotes": "",
-    "createdAt": "2026-11-30T03:50:38.507Z",
-    "updatedAt": "2026-11-30T03:50:38.507Z"
+    "_id": "6b0fa0a8ff2fd3fe4edfd6c5",
+    "createdAt": "2026-12-02T04:38:00.665Z",
+    "updatedAt": "2026-12-02T04:38:00.665Z",
+    "__v": 0
   },
   {
-    "_id": "mem_ord_1001",
-    "tenantId": "shop_laban_01",
-    "orderNumber": "LBN-1001",
-    "pickupToken": "Token #01",
-    "serviceType": "Dine in",
-    "tableNumber": "Table 2",
-    "items": [
-      {
-        "name": "Pistachio Kunafa Bowl",
-        "category": "Dessert",
-        "price": 270,
-        "quantity": 2,
-        "total": 540
-      }
-    ],
-    "subtotal": 540,
-    "discount": 0,
-    "discountPercent": 0,
-    "tax": 27,
-    "taxRate": 5,
-    "taxPricingType": "exclusive",
-    "gstEnabled": true,
-    "total": 567,
-    "paymentMethod": "UPI",
-    "paymentStatus": "PAID",
-    "orderStatus": "COMPLETED",
-    "cashTendered": null,
-    "changeDue": null,
-    "kitchenNotes": "Extra pistachio crumb on top",
-    "createdAt": "2026-11-28T09:30:00.000Z",
-    "updatedAt": "2026-11-28T09:30:00.000Z"
-  },
-  {
-    "_id": "mem_ord_1002",
-    "tenantId": "shop_laban_01",
-    "orderNumber": "LBN-1002",
-    "pickupToken": "Token #02",
+    "tenantId": "01",
+    "orderNumber": "LBN-1026",
+    "pickupToken": "Token #04",
     "serviceType": "Takeaway",
     "tableNumber": null,
     "items": [
       {
-        "name": "Classic Belgian Waffle",
-        "category": "Dessert",
-        "price": 220,
-        "quantity": 1,
-        "total": 220
-      },
-      {
-        "name": "Royal Saffron Laban",
-        "category": "Drink",
-        "price": 165,
-        "quantity": 1,
-        "total": 165
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "itemType": "recipe",
+        "name": "biriyani",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 12,
+        "total": 1800,
+        "_id": "6b0fa07dff2fd3fe4edfd377"
       }
     ],
-    "subtotal": 385,
+    "subtotal": 1800,
     "discount": 0,
     "discountPercent": 0,
-    "tax": 19.25,
+    "tax": 90,
     "taxRate": 5,
     "taxPricingType": "exclusive",
     "gstEnabled": true,
-    "total": 404,
-    "paymentMethod": "Cash",
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "edfa7dd5-ba72-4267-8bd8-9f43493d957b",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9e59ff2fd3fe4edfab87",
+        "ingredientName": "rice",
+        "recipeId": "6b0fa06dff2fd3fe4edfd21a",
+        "recipeName": "biriyani",
+        "soldItemName": "biriyani",
+        "soldQuantity": 12,
+        "deductedQuantity": 0.006,
+        "perUnitQuantity": 0.0005,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b0fa07dff2fd3fe4edfd378"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 1890,
+    "paymentMethod": "UPI",
     "paymentStatus": "PAID",
-    "orderStatus": "COMPLETED",
-    "cashTendered": 500,
-    "changeDue": 96,
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
     "kitchenNotes": "",
-    "createdAt": "2026-11-28T10:15:00.000Z",
-    "updatedAt": "2026-11-28T10:15:00.000Z"
+    "_id": "6b0fa07dff2fd3fe4edfd36b",
+    "createdAt": "2026-12-02T04:37:17.800Z",
+    "updatedAt": "2026-12-02T04:37:17.800Z",
+    "__v": 0
   },
   {
-    "_id": "mem_ord_1003",
-    "tenantId": "shop_laban_01",
-    "orderNumber": "LBN-1003",
+    "tenantId": "01",
+    "orderNumber": "LBN-1025",
     "pickupToken": "Token #03",
     "serviceType": "Takeaway",
     "tableNumber": null,
     "items": [
       {
-        "name": "Nutella Brownie Mousse",
-        "category": "Dessert",
-        "price": 190,
-        "quantity": 2,
-        "total": 380
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 31,
+        "total": 4650,
+        "_id": "6b0fa040ff2fd3fe4edfcdac"
       }
     ],
-    "subtotal": 380,
+    "subtotal": 4650,
     "discount": 0,
     "discountPercent": 0,
-    "tax": 19,
+    "tax": 232.5,
     "taxRate": 5,
     "taxPricingType": "exclusive",
     "gstEnabled": true,
-    "total": 399,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "27074edb-2924-4f3a-8b5f-de7b68cbea33",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 31,
+        "deductedQuantity": 15.5,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b0fa040ff2fd3fe4edfcdad"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 4883,
     "paymentMethod": "UPI",
     "paymentStatus": "PAID",
-    "orderStatus": "COMPLETED",
+    "orderStatus": "CONFIRMED",
     "cashTendered": null,
     "changeDue": null,
     "kitchenNotes": "",
-    "createdAt": "2026-11-28T11:45:00.000Z",
-    "updatedAt": "2026-11-28T11:45:00.000Z"
+    "_id": "6b0fa040ff2fd3fe4edfcd9c",
+    "createdAt": "2026-12-02T04:36:16.650Z",
+    "updatedAt": "2026-12-02T04:36:16.650Z",
+    "__v": 0
   },
   {
-    "_id": "mem_ord_999",
-    "tenantId": "shop_laban_01",
-    "orderNumber": "LBN-999",
-    "pickupToken": "Token #99",
+    "tenantId": "01",
+    "orderNumber": "LBN-1024",
+    "pickupToken": "Token #02",
     "serviceType": "Takeaway",
     "tableNumber": null,
     "items": [
       {
-        "name": "Almond Brown Sugar Croissant",
-        "category": "Dessert",
-        "price": 160,
-        "quantity": 2,
-        "total": 320
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "itemType": "recipe",
+        "name": "buger",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 150,
+        "quantity": 8,
+        "total": 1200,
+        "_id": "6b0fa02bff2fd3fe4edfc829"
       }
     ],
-    "subtotal": 320,
+    "subtotal": 1200,
     "discount": 0,
     "discountPercent": 0,
-    "tax": 16,
+    "tax": 60,
     "taxRate": 5,
     "taxPricingType": "exclusive",
     "gstEnabled": true,
-    "total": 336,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "d9fd4a2d-9c5b-45a1-8461-f63bb13b1251",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeId": "6b0f9fedff2fd3fe4edfc2df",
+        "recipeName": "buger",
+        "soldItemName": "buger",
+        "soldQuantity": 8,
+        "deductedQuantity": 4,
+        "perUnitQuantity": 0.5,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b0fa02bff2fd3fe4edfc82a"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 1260,
     "paymentMethod": "UPI",
     "paymentStatus": "PAID",
-    "orderStatus": "COMPLETED",
+    "orderStatus": "CONFIRMED",
     "cashTendered": null,
     "changeDue": null,
     "kitchenNotes": "",
-    "createdAt": "2026-11-27T14:30:00.000Z",
-    "updatedAt": "2026-11-27T14:30:00.000Z"
+    "_id": "6b0fa02bff2fd3fe4edfc81b",
+    "createdAt": "2026-12-02T04:35:55.795Z",
+    "updatedAt": "2026-12-02T04:35:55.795Z",
+    "__v": 0
+  },
+  {
+    "tenantId": "01",
+    "orderNumber": "LBN-1023",
+    "pickupToken": "Token #01",
+    "serviceType": "Takeaway",
+    "tableNumber": null,
+    "items": [
+      {
+        "product": "6b0f9eaaff2fd3fe4edfafc3",
+        "itemType": "product",
+        "name": "milk",
+        "category": "qdw",
+        "refundedQuantity": 0,
+        "price": 45,
+        "quantity": 1,
+        "total": 45,
+        "_id": "6b0f9f54ff2fd3fe4edfbb2e"
+      }
+    ],
+    "subtotal": 45,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 2.25,
+    "taxRate": 5,
+    "taxPricingType": "exclusive",
+    "gstEnabled": true,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "ca75b879-41a9-4af0-81fc-062fc54bdbc6",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b0f9eaaff2fd3fe4edfafc3",
+        "ingredientName": "milk",
+        "recipeName": "",
+        "soldItemName": "milk",
+        "soldQuantity": 1,
+        "deductedQuantity": 1,
+        "perUnitQuantity": 1,
+        "restoredQuantity": 0,
+        "unit": "ml",
+        "_id": "6b0f9f54ff2fd3fe4edfbb2f"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "cobolt",
+      "address": "Cobolt Machineries\nVeemboor Mariyad School Rd , Manjeri, Keralam 676122",
+      "phone": "7592084226",
+      "gstin": "29ABCDE1234F1Z5",
+      "receiptFooter": "Thank you for visiting cobolt! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 47,
+    "paymentMethod": "UPI",
+    "paymentStatus": "PAID",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "",
+    "_id": "6b0f9f54ff2fd3fe4edfbb23",
+    "createdAt": "2026-12-02T04:32:20.707Z",
+    "updatedAt": "2026-12-02T04:32:20.707Z",
+    "__v": 0
   }
 ]

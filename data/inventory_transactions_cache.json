@@ -1,0 +1,38 @@
+[
+  {
+    "_id": "tx_1796280320202_mom41",
+    "tenantId": "shop_test_verify_01",
+    "productId": "prod_1796280320189",
+    "ingredientName": "Vanilla Ice Cream",
+    "previousStock": 24,
+    "deductedQuantity": -2,
+    "quantityChanged": -2,
+    "remainingStock": 22,
+    "unit": "piece",
+    "recipeName": "",
+    "orderId": "mem_ord_1796280320202",
+    "orderNumber": "LBN-1031",
+    "transactionType": "Product Sale",
+    "reason": "Order LBN-1031 - 2x Vanilla Ice Cream",
+    "staff": "Asha Cashier",
+    "createdAt": "2026-12-03T06:45:20.202Z"
+  },
+  {
+    "_id": "tx_1796280320193_r7y05",
+    "tenantId": "shop_test_verify_01",
+    "productId": "prod_1796280320189",
+    "ingredientName": "Vanilla Ice Cream",
+    "previousStock": 25,
+    "deductedQuantity": -1,
+    "quantityChanged": -1,
+    "remainingStock": 24,
+    "unit": "piece",
+    "recipeName": "",
+    "orderId": "mem_ord_1796280320193",
+    "orderNumber": "LBN-1030",
+    "transactionType": "Product Sale",
+    "reason": "Order LBN-1030 - 1x Vanilla Ice Cream",
+    "staff": "Asha Cashier",
+    "createdAt": "2026-12-03T06:45:20.193Z"
+  }
+]

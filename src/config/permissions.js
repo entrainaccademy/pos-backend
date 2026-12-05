@@ -12,6 +12,7 @@ export const PERMISSIONS = {
   // User Management & RBAC (Shop Admin & Super Admin)
   USERS_VIEW: 'users:view',
   USERS_MANAGE: 'users:manage',
+  ROLES_VIEW: 'roles:view',
   ROLES_ASSIGN: 'roles:assign',
   ACTIVITY_LOGS_VIEW: 'activity_logs:view',
 
@@ -105,6 +106,9 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     PERMISSIONS.SHIFTS_MONITOR_ALL,
     PERMISSIONS.STAFF_VIEW,
     PERMISSIONS.STAFF_MANAGE,
+    PERMISSIONS.USERS_VIEW,
+    PERMISSIONS.USERS_MANAGE,
+    PERMISSIONS.ROLES_VIEW,
     PERMISSIONS.REPORTS_OPERATIONAL,
     PERMISSIONS.REPORTS_SALES,
     PERMISSIONS.SETTINGS_VIEW,
@@ -170,13 +174,33 @@ export const ROLE_DEFAULT_PERMISSIONS = {
  */
 export function resolveUserPermissions(user) {
   if (!user) return [];
-  const role = user.role || 'staff';
+  const role = String(user.role || 'staff').toLowerCase();
 
-  if (role === 'admin') {
+  if (role === 'superadmin' || role === 'admin') {
     return Object.values(PERMISSIONS);
   }
 
+  if (role === 'shopadmin') {
+    return Object.values(PERMISSIONS).filter((p) => !PLATFORM_ONLY_PERMISSIONS.includes(p));
+  }
+
   const basePermissions = new Set(ROLE_DEFAULT_PERMISSIONS[role] || []);
+
+  // Handle array-based permission lists
+  if (Array.isArray(user.permissions)) {
+    user.permissions.forEach((p) => {
+      if (
+        p === PERMISSIONS.USERS_MANAGE ||
+        p === PERMISSIONS.ROLES_ASSIGN ||
+        p === PERMISSIONS.SETTINGS_MANAGE ||
+        PLATFORM_ONLY_PERMISSIONS.includes(p)
+      ) {
+        return;
+      }
+      basePermissions.add(p);
+    });
+    return Array.from(basePermissions);
+  }
 
   // Map legacy/custom boolean permissions from user.permissions subdocument
   const custom = user.permissions || {};

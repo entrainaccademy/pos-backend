@@ -9,6 +9,12 @@ const attendanceSchema = new mongoose.Schema(
       default: 'shop_laban_01',
       index: true,
     },
+    userId: {
+      type: String,
+      default: '',
+      trim: true,
+      index: true,
+    },
     staffId: {
       type: String,
       required: true,
@@ -18,6 +24,17 @@ const attendanceSchema = new mongoose.Schema(
     staffName: {
       type: String,
       required: true,
+      trim: true,
+    },
+    role: {
+      type: String,
+      default: 'cashier',
+      trim: true,
+      lowercase: true,
+    },
+    sessionId: {
+      type: String,
+      default: '',
       trim: true,
     },
     date: {
@@ -33,9 +50,18 @@ const attendanceSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    workingMinutes: {
+      type: Number,
+      default: 0,
+    },
     workingHours: {
       type: Number,
       default: 0,
+    },
+    shiftStatus: {
+      type: String,
+      enum: ['Checked In', 'Checked Out'],
+      default: 'Checked In',
     },
     status: {
       type: String,
@@ -62,5 +88,6 @@ attendanceSchema.index({ tenantId: 1, date: 1, staffId: 1 });
 attendanceSchema.index({ tenantId: 1, createdAt: -1 });
 
 export { attendanceSchema };
+export const memoryAttendance = [];
 const Attendance = createTenantModelProxy('Attendance', attendanceSchema);
 export default Attendance;

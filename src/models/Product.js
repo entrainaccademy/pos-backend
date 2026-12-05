@@ -109,12 +109,14 @@ const productSchema = new mongoose.Schema(
     ],
     variants: [
       {
-        name: { type: String, trim: true },
-        sku: { type: String, trim: true },
-        price: { type: Number, default: 0 },
+        name: { type: String, trim: true, required: true },
+        sku: { type: String, trim: true, default: '' },
+        price: { type: Number, default: 0, min: 0 },
+        mrp: { type: Number, default: 0, min: 0 },
         cost: { type: Number, default: 0 },
-        stockQuantity: { type: Number, default: 0 },
+        stockQuantity: { type: Number, default: 0, min: 0 },
         barcode: { type: String, default: '' },
+        recipeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Recipe', required: false },
         isAvailable: { type: Boolean, default: true },
       },
     ],
@@ -175,7 +177,19 @@ const productSchema = new mongoose.Schema(
       {
         type: {
           type: String,
-          enum: ['added', 'damaged', 'wasted', 'corrected', 'sold', 'restocked'],
+          enum: [
+            'added',
+            'damaged',
+            'wasted',
+            'corrected',
+            'sold',
+            'restocked',
+            'Recipe Sale',
+            'Product Sale',
+            'Recipe Refund',
+            'Order Cancellation',
+            'Stock Restoration',
+          ],
           default: 'added',
         },
         quantity: {
@@ -189,6 +203,21 @@ const productSchema = new mongoose.Schema(
         newStock: {
           type: Number,
           default: 0,
+        },
+        unit: {
+          type: String,
+          default: '',
+          trim: true,
+        },
+        recipeName: {
+          type: String,
+          default: '',
+          trim: true,
+        },
+        orderNumber: {
+          type: String,
+          default: '',
+          trim: true,
         },
         reason: {
           type: String,

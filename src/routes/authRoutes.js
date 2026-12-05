@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import User, { MasterUser, memoryUsers } from '../models/User.js';
 import Shop, { memoryShops } from '../models/Shop.js';
+import Attendance, { memoryAttendance } from '../models/Attendance.js';
 import { getTenantDb, getTenantDbName, tenantStorage } from '../config/tenantDbManager.js';
 import { verifyManager, authenticateUser } from '../middleware/authMiddleware.js';
 import { PERMISSIONS, resolveUserPermissions } from '../config/permissions.js';
@@ -15,6 +16,44 @@ const router = express.Router();
 let memoryAdmin = null;
 let memoryManager = null;
 let memoryCashier = null;
+
+export function parseClientSession(req) {
+  const ua = req.headers['user-agent'] || '';
+  let browser = 'Chrome';
+  if (/Edg\//i.test(ua)) browser = 'Microsoft Edge';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua) && !/Chrome/i.test(ua)) browser = 'Safari';
+  else if (/Chrome\//i.test(ua)) browser = 'Chrome';
+  else if (/Postman|curl|insomnia/i.test(ua)) browser = 'API Client';
+
+  let os = 'Windows';
+  if (/Windows/i.test(ua)) os = 'Windows 11 / 10';
+  else if (/Macintosh|Mac OS/i.test(ua)) os = 'macOS';
+  else if (/iPhone|iPad/i.test(ua)) os = 'iOS';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+
+  let device = 'Desktop';
+  if (/iPad|Tablet/i.test(ua)) device = 'Tablet';
+  else if (/Mobile|iPhone|Android/i.test(ua)) device = 'Mobile';
+
+  const rawIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
+  const ip = rawIp.toString().split(',')[0].trim().replace('::ffff:', '');
+  const cleanIp = ip === '::1' ? '127.0.0.1' : ip;
+
+  const sessionId = 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 8);
+
+  return {
+    sessionId,
+    device,
+    browser,
+    os,
+    ip: cleanIp,
+    location: cleanIp.startsWith('127.') || cleanIp.startsWith('192.168.') || cleanIp.startsWith('10.') ? 'Local Network / Office' : 'Cloud / Remote Access',
+    lastActive: new Date(),
+    loginDate: new Date(),
+  };
+}
 
 /**
  * Initializes Platform Super Admin in platform_master.
@@ -124,6 +163,7 @@ router.post('/pin-login', async (req, res, next) => {
     }
 
     const jwtSecret = process.env.JWT_SECRET || 'laban_pos_fallback_jwt_secret';
+    const session = parseClientSession(req);
     const token = jwt.sign(
       {
         id: 'manager_counter',
@@ -132,6 +172,7 @@ router.post('/pin-login', async (req, res, next) => {
         name: 'Counter Manager',
         branch: 'Main Branch',
         tenantId: req.headers['x-tenant-id'] || 'default',
+        sessionId: session.sessionId,
       },
       jwtSecret,
       { expiresIn: '24h' }
@@ -141,15 +182,18 @@ router.post('/pin-login', async (req, res, next) => {
       success: true,
       message: 'Manager PIN verified successfully',
       token,
+      sessionId: session.sessionId,
       admin: {
         email: 'counter@nexpos.pos',
         role: 'admin',
         name: 'Counter Manager',
+        sessionId: session.sessionId,
       },
       user: {
         email: 'counter@nexpos.pos',
         role: 'admin',
         name: 'Counter Manager',
+        sessionId: session.sessionId,
       },
     });
   } catch (error) {
@@ -342,6 +386,53 @@ router.post('/login', async (req, res, next) => {
       }
     }
 
+    // Generate session
+    const session = parseClientSession(req);
+
+    // Save session in database / memory
+    try {
+      if (mongoose.connection.readyState === 1) {
+        if (isSuperAdmin) {
+          await MasterUser.updateOne(
+            { email: normalizedEmail },
+            {
+              $set: { lastLogin: new Date() },
+              $push: { activeSessions: { $each: [session], $slice: -15 } },
+            }
+          );
+        } else if (tenantId) {
+          const tenantDb = getTenantDb(tenantId);
+          await tenantDb.collection('users').updateOne(
+            { email: normalizedEmail },
+            {
+              $set: { lastLogin: new Date() },
+              $push: { activeSessions: { $each: [session], $slice: -15 } },
+            }
+          );
+          await MasterUser.updateOne(
+            { email: normalizedEmail },
+            {
+              $set: { lastLogin: new Date() },
+              $push: { activeSessions: { $each: [session], $slice: -15 } },
+            }
+          );
+        }
+      } else {
+        if (userRecord) {
+          if (!Array.isArray(userRecord.activeSessions)) {
+            userRecord.activeSessions = [];
+          }
+          userRecord.activeSessions.push(session);
+          if (userRecord.activeSessions.length > 15) {
+            userRecord.activeSessions.shift();
+          }
+          userRecord.lastLogin = new Date();
+        }
+      }
+    } catch (sessErr) {
+      console.warn('[AUTH] Session persist note:', sessErr.message);
+    }
+
     // Generate JWT with resolved permissions
     const jwtSecret = process.env.JWT_SECRET || 'laban_pos_fallback_jwt_secret';
     const role = userRecord.role || 'cashier';
@@ -363,12 +454,116 @@ router.post('/login', async (req, res, next) => {
           : role === 'manager'
           ? 'Store Manager'
           : 'Staff'),
+      avatar: userRecord.avatar || '',
       branch: userRecord.branch || (role === 'superadmin' ? 'Global Operations' : 'Main Branch'),
+      sessionId: session.sessionId,
       permissions: resolvedPermissions,
       rawPermissions: userRecord.permissions || {},
     };
 
+function getAttendanceDateKey(dateInput = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(dateInput));
+}
+
+async function recordCashierCheckIn({ userRecord, tokenPayload, tenantId, sessionId }) {
+  const effectiveTenant = tenantId || 'shop_laban_01';
+  const userIdStr = String(userRecord?._id || tokenPayload.id || '');
+  const cleanStaffId = String(
+    userRecord?.staffId ||
+      (userIdStr ? `EMP-${userIdStr.slice(-6).toUpperCase()}` : tokenPayload.email || 'CASHIER')
+  )
+    .trim()
+    .toUpperCase();
+  const staffName = tokenPayload.name || userRecord?.name || 'Cashier';
+  const todayKey = getAttendanceDateKey();
+
+  if (mongoose.connection.readyState === 1) {
+    return tenantStorage.run({ tenantId: effectiveTenant }, async () => {
+      // Prevent duplicate attendance records for the same active shift
+      const existingOpen = await Attendance.findOne({
+        tenantId: effectiveTenant,
+        clockOut: null,
+        $or: [
+          ...(userIdStr ? [{ userId: userIdStr }] : []),
+          { staffId: cleanStaffId },
+        ],
+      }).sort({ clockIn: -1 });
+
+      if (existingOpen) {
+        return existingOpen;
+      }
+
+      return Attendance.create({
+        tenantId: effectiveTenant,
+        userId: userIdStr,
+        staffId: cleanStaffId,
+        staffName,
+        role: 'cashier',
+        sessionId: sessionId || '',
+        date: todayKey,
+        clockIn: new Date(),
+        clockOut: null,
+        workingMinutes: 0,
+        workingHours: 0,
+        shiftStatus: 'Checked In',
+        status: 'Present',
+        notes: 'Automatic POS login check-in',
+        recordedBy: 'POS Auto Login',
+      });
+    });
+  }
+
+  const memExisting = memoryAttendance.find(
+    (a) =>
+      String(a.tenantId) === String(effectiveTenant) &&
+      !a.clockOut &&
+      ((userIdStr && String(a.userId) === userIdStr) || a.staffId === cleanStaffId)
+  );
+  if (memExisting) return memExisting;
+
+  const memRec = {
+    _id: `att_${Date.now()}`,
+    tenantId: effectiveTenant,
+    userId: userIdStr,
+    staffId: cleanStaffId,
+    staffName,
+    role: 'cashier',
+    sessionId: sessionId || '',
+    date: todayKey,
+    clockIn: new Date().toISOString(),
+    clockOut: null,
+    workingMinutes: 0,
+    workingHours: 0,
+    shiftStatus: 'Checked In',
+    status: 'Present',
+    notes: 'Automatic POS login check-in',
+    recordedBy: 'POS Auto Login',
+  };
+  memoryAttendance.unshift(memRec);
+  return memRec;
+}
+
     const token = jwt.sign(tokenPayload, jwtSecret, { expiresIn: '7d' });
+
+    // Automatically mark CHECK IN when a cashier logs into the POS (preventing duplicates on active shift)
+    let attendanceRecord = null;
+    if (String(role).toLowerCase() === 'cashier' && tenantId) {
+      try {
+        attendanceRecord = await recordCashierCheckIn({
+          userRecord,
+          tokenPayload,
+          tenantId,
+          sessionId: session.sessionId,
+        });
+      } catch (attErr) {
+        console.warn('[ATTENDANCE] Auto check-in note:', attErr.message);
+      }
+    }
 
     await logActivity(req, 'LOGIN_SUCCESS', 'Auth', `${role.toUpperCase()} logged in: ${userRecord.email}`, {
       userId: userRecord._id,
@@ -391,10 +586,12 @@ router.post('/login', async (req, res, next) => {
       } login successful`,
       token,
       role,
+      sessionId: session.sessionId,
       tenantId: tokenPayload.tenantId,
       shopName: tokenPayload.shopName,
       user: tokenPayload,
       admin: tokenPayload,
+      attendance: attendanceRecord,
     });
   } catch (error) {
     next(error);
@@ -461,6 +658,83 @@ router.post('/change-password', verifyManager, async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: 'Password changed successfully.',
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/auth/logout - Marks active cashier attendance as CHECK OUT only on explicit logout
+router.post('/logout', authenticateUser, async (req, res, next) => {
+  try {
+    const authUser = req.user;
+    const tenantId = authUser?.tenantId || 'shop_laban_01';
+    const role = String(authUser?.role || '').toLowerCase();
+    const userIdStr = String(authUser?.id || '');
+    const cleanStaffId = userIdStr ? `EMP-${userIdStr.slice(-6).toUpperCase()}` : '';
+    const sessionId = authUser?.sessionId || '';
+    const now = new Date();
+
+    let checkedOutRecord = null;
+
+    if (role === 'cashier' || role === 'staff') {
+      if (mongoose.connection.readyState === 1) {
+        checkedOutRecord = await tenantStorage.run({ tenantId }, async () => {
+          const orMatch = [];
+          if (userIdStr) orMatch.push({ userId: userIdStr });
+          if (cleanStaffId) orMatch.push({ staffId: cleanStaffId });
+          if (sessionId) orMatch.push({ sessionId });
+
+          const openRecord =
+            orMatch.length > 0
+              ? await Attendance.findOne({
+                  tenantId,
+                  clockOut: null,
+                  $or: orMatch,
+                }).sort({ clockIn: -1 })
+              : null;
+
+          if (!openRecord) return null;
+
+          const diffMs = Math.max(0, now.getTime() - new Date(openRecord.clockIn).getTime());
+          openRecord.clockOut = now;
+          openRecord.workingMinutes = Math.round(diffMs / 60000);
+          openRecord.workingHours = Math.round((diffMs / (1000 * 60 * 60)) * 100) / 100;
+          openRecord.shiftStatus = 'Checked Out';
+          await openRecord.save();
+          return openRecord;
+        });
+      } else {
+        const memRec = memoryAttendance.find(
+          (a) =>
+            String(a.tenantId) === String(tenantId) &&
+            !a.clockOut &&
+            ((userIdStr && String(a.userId) === userIdStr) ||
+              (cleanStaffId && a.staffId === cleanStaffId) ||
+              (sessionId && a.sessionId === sessionId))
+        );
+        if (memRec) {
+          const diffMs = Math.max(0, now.getTime() - new Date(memRec.clockIn).getTime());
+          memRec.clockOut = now.toISOString();
+          memRec.workingMinutes = Math.round(diffMs / 60000);
+          memRec.workingHours = Math.round((diffMs / (1000 * 60 * 60)) * 100) / 100;
+          memRec.shiftStatus = 'Checked Out';
+          checkedOutRecord = memRec;
+        }
+      }
+    }
+
+    await logActivity(req, 'LOGOUT_SUCCESS', 'Auth', `${role.toUpperCase()} logged out: ${authUser?.email || authUser?.name}`, {
+      userId: authUser?.id,
+      userName: authUser?.name,
+      userRole: role,
+      tenantId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: checkedOutRecord ? 'Checked out and logged out successfully.' : 'Logged out successfully.',
+      attendance: checkedOutRecord,
     });
   } catch (error) {
     next(error);

@@ -29,9 +29,23 @@ const orderSchema = new mongoose.Schema(
         message: '{VALUE} is not a valid service type. Use "Takeaway" or "Dine in".',
       },
     },
+    tableId: {
+      type: String,
+      default: null,
+      trim: true,
+    },
     tableNumber: {
       type: String,
       default: null,
+      trim: true,
+    },
+    tableNames: {
+      type: [String],
+      default: [],
+    },
+    billNumber: {
+      type: String,
+      default: '',
       trim: true,
     },
     items: {
@@ -80,6 +94,37 @@ const orderSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    stockRestored: {
+      type: Boolean,
+      default: false,
+    },
+    idempotencyKey: {
+      type: String,
+      required: false,
+      trim: true,
+      index: true,
+    },
+    refundedAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    deductedMovements: [
+      {
+        productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
+        ingredientName: { type: String, default: '' },
+        variantId: { type: String, default: '' },
+        variantName: { type: String, default: '' },
+        recipeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Recipe', required: false },
+        recipeName: { type: String, default: '' },
+        soldItemName: { type: String, default: '' },
+        soldQuantity: { type: Number, default: 1 },
+        deductedQuantity: { type: Number, default: 0 }, // total deducted in product inventory unit
+        perUnitQuantity: { type: Number, default: 0 }, // per sold item qty in product inventory unit
+        restoredQuantity: { type: Number, default: 0 },
+        unit: { type: String, default: 'piece' },
+      },
+    ],
     billingDetails: {
       businessName: { type: String, default: 'NexPOS' },
       address: { type: String, default: '' },
@@ -97,18 +142,29 @@ const orderSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Payment method is required'],
       enum: {
-        values: ['UPI', 'Cash', 'Card'],
-        message: '{VALUE} is not supported. Use "UPI", "Cash", or "Card".',
+        values: ['UPI', 'Cash', 'Card', 'Pending'],
+        message: '{VALUE} is not supported. Use "UPI", "Cash", "Card", or "Pending".',
       },
     },
     paymentStatus: {
       type: String,
-      enum: ['PAID', 'PENDING', 'CANCELLED'],
+      enum: ['PAID', 'PENDING', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED'],
       default: 'PAID',
     },
     orderStatus: {
       type: String,
-      enum: ['CONFIRMED', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED'],
+      enum: [
+        'PENDING',
+        'CONFIRMED',
+        'PREPARING',
+        'READY',
+        'SERVED',
+        'BILLED',
+        'COMPLETED',
+        'CANCELLED',
+        'REFUNDED',
+        'PARTIALLY_REFUNDED',
+      ],
       default: 'CONFIRMED',
     },
     cashTendered: {
@@ -120,6 +176,53 @@ const orderSchema = new mongoose.Schema(
       default: null,
     },
     kitchenNotes: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    kotRecords: [
+      {
+        kotNumber: { type: String, required: true },
+        printedAt: { type: Date, default: Date.now },
+        notes: { type: String, default: '' },
+        addedBy: { type: String, default: 'Cashier' },
+        items: [
+          {
+            name: { type: String, required: true },
+            category: { type: String, default: '' },
+            price: { type: Number, default: 0 },
+            quantity: { type: Number, required: true, min: 1 },
+            total: { type: Number, default: 0 },
+            notes: { type: String, default: '' },
+          },
+        ],
+      },
+    ],
+    transferHistory: [
+      {
+        fromTableId: { type: String, default: null },
+        fromTableName: { type: String, default: '' },
+        toTableId: { type: String, default: null },
+        toTableName: { type: String, default: '' },
+        transferredAt: { type: Date, default: Date.now },
+        transferredBy: { type: String, default: 'Cashier' },
+      },
+    ],
+    mergedFromOrders: [
+      {
+        orderId: { type: String, default: '' },
+        orderNumber: { type: String, default: '' },
+        tableId: { type: String, default: null },
+        tableNumber: { type: String, default: '' },
+        total: { type: Number, default: 0 },
+        mergedAt: { type: Date, default: Date.now },
+      },
+    ],
+    mergedIntoOrderId: {
+      type: String,
+      default: null,
+    },
+    mergedIntoOrderNumber: {
       type: String,
       default: '',
       trim: true,

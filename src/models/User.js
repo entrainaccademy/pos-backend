@@ -95,6 +95,22 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    avatar: {
+      type: String,
+      default: '',
+    },
+    activeSessions: [
+      {
+        sessionId: { type: String, required: true },
+        device: { type: String, default: 'Desktop' },
+        browser: { type: String, default: 'Chrome' },
+        os: { type: String, default: 'Windows' },
+        ip: { type: String, default: '127.0.0.1' },
+        location: { type: String, default: 'Main Office' },
+        lastActive: { type: Date, default: Date.now },
+        loginDate: { type: Date, default: Date.now },
+      },
+    ],
     loginHistory: [
       {
         timestamp: { type: Date, default: Date.now },
@@ -139,6 +155,8 @@ export const memoryUsers = [
     permissions: {},
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     lastLogin: new Date(),
+    avatar: '',
+    activeSessions: [],
     loginHistory: [],
   },
 ];

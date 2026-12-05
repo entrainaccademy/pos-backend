@@ -7,6 +7,8 @@ import fs from 'fs';
 import { connectDB } from './config/db.js';
 import healthRoutes from './routes/healthRoutes.js';
 import productRoutes from './routes/productRoutes.js';
+import recipeRoutes from './routes/recipeRoutes.js';
+import masterDataRoutes from './routes/masterDataRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
 import authRoutes, { initAdminAccount } from './routes/authRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
@@ -14,6 +16,9 @@ import managerRoutes from './routes/managerRoutes.js';
 import settingRoutes from './routes/settingRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import superAdminRoutes from './routes/superAdminRoutes.js';
+import billingRoutes from './routes/billingRoutes.js';
+import supportRoutes from './routes/supportRoutes.js';
+import tableRoutes from './routes/tableRoutes.js';
 import { attachTenantScope } from './middleware/tenantMiddleware.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
@@ -60,7 +65,7 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 app.use(attachTenantScope);
 
 // API Root Index
@@ -81,10 +86,15 @@ app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/manager', managerRoutes);
 app.use('/api/products', productRoutes);
+app.use('/api/recipes', recipeRoutes);
+app.use('/api/master', masterDataRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/settings', settingRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/superadmin', superAdminRoutes);
+app.use('/api/billing', billingRoutes);
+app.use('/api/support', supportRoutes);
+app.use('/api/tables', tableRoutes);
 
 // Serve Frontend static assets & SPA routes (/admin, /manager, /cashier, /orders) in production
 const frontendDist = path.resolve(__dirname, '../../frontend/dist');

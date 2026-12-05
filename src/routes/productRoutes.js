@@ -1,48 +1,217 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
+import InventoryTransaction, { memoryInventoryTransactions } from '../models/InventoryTransaction.js';
 import { verifyAdmin, requirePermission, decodeAuthToken } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import { logActivity } from '../models/ActivityLog.js';
+import { tenantStorage } from '../config/tenantDbManager.js';
+import { normalizeUnit, roundStock } from '../utils/unitConversion.js';
 
 const router = express.Router();
 
-// Fallback in-memory catalog when MongoDB connection is not yet ready or IP is unwhitelisted
-export let memoryProducts = [
-  { _id: 'des-1', name: 'Belgian Chocolate Waffle', category: 'Dessert', price: 180, description: 'Crispy waffle with warm Belgian dark chocolate drizzle.', icon: '🧇', popular: true, isAvailable: true, trackStock: true, stockQuantity: 50, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'des-2', name: 'Nutella Cheesecake Slice', category: 'Dessert', price: 220, description: 'Rich New York cheesecake with toasted hazelnut Nutella swirl.', icon: '🍰', popular: true, isAvailable: true, trackStock: true, stockQuantity: 35, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'des-3', name: 'Red Velvet Pastry', category: 'Dessert', price: 140, description: 'Crimson velvet sponge with cream cheese frosting.', icon: '🧁', popular: false, isAvailable: true, trackStock: true, stockQuantity: 25, lowStockAlert: 8, stockHistory: [] },
-  { _id: 'des-4', name: 'Sizzling Brownie Sundae', category: 'Dessert', price: 240, description: 'Hot walnut brownie with vanilla ice cream & sizzling fudge.', icon: '🍨', popular: true, isAvailable: true, trackStock: true, stockQuantity: 40, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'des-5', name: 'Mango Passion Fruit Mousse', category: 'Dessert', price: 190, description: 'Silky tropical fruit mousse with Alphonso mango pulp.', icon: '🥭', popular: false, isAvailable: true, trackStock: true, stockQuantity: 18, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'des-6', name: 'Pistachio Baklava (3 pcs)', category: 'Dessert', price: 160, description: 'Flaky golden filo pastry with honey and crushed pistachios.', icon: '🥮', popular: false, isAvailable: true, trackStock: true, stockQuantity: 8, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'des-7', name: 'Classic Tiramisu Cup', category: 'Dessert', price: 210, description: 'Espresso-soaked ladyfingers with whipped mascarpone cream.', icon: '🍮', popular: true, isAvailable: true, trackStock: true, stockQuantity: 30, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'des-8', name: 'Churros & Dulce de Leche', category: 'Dessert', price: 170, description: 'Cinnamon sugar crullers with artisanal caramel dip.', icon: '🥖', popular: false, isAvailable: true, trackStock: true, stockQuantity: 22, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'drk-1', name: 'Iced Caramel Macchiato', category: 'Drink', price: 160, description: 'Espresso poured over chilled vanilla milk and caramel drizzle.', icon: '🧋', popular: true, isAvailable: true, trackStock: true, stockQuantity: 60, lowStockAlert: 15, stockHistory: [] },
-  { _id: 'drk-2', name: 'Biscoff Thickshake', category: 'Drink', price: 190, description: 'Thick shake blended with Lotus Biscoff cookie spread.', icon: '🥤', popular: true, isAvailable: true, trackStock: true, stockQuantity: 45, lowStockAlert: 12, stockHistory: [] },
-  { _id: 'drk-3', name: 'Signature Hot Chocolate', category: 'Drink', price: 170, description: 'Rich melted dark chocolate with toasted marshmallows.', icon: '☕', popular: true, isAvailable: true, trackStock: true, stockQuantity: 50, lowStockAlert: 15, stockHistory: [] },
-  { _id: 'drk-4', name: 'Berry Bliss Sparkling Soda', category: 'Drink', price: 130, description: 'Sparkling tonic with muddled strawberries and mint.', icon: '🍹', popular: false, isAvailable: true, trackStock: true, stockQuantity: 30, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'drk-5', name: 'Matcha Iced Latte', category: 'Drink', price: 180, description: 'Whisked ceremonial Japanese green tea with oat milk.', icon: '🍵', popular: false, isAvailable: true, trackStock: true, stockQuantity: 25, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'drk-6', name: 'Peach & Citrus Iced Tea', category: 'Drink', price: 120, description: 'Brewed black tea with sweet peach and lemon slice.', icon: '🍑', popular: false, isAvailable: true, trackStock: true, stockQuantity: 40, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'drk-7', name: 'Cold Brew on the Rocks', category: 'Drink', price: 150, description: '16-hour slow steeped single-origin coffee served chilled.', icon: '🧊', popular: false, isAvailable: true, trackStock: true, stockQuantity: 35, lowStockAlert: 10, stockHistory: [] },
-  { _id: 'drk-8', name: 'Mango Colada Frappe', category: 'Drink', price: 190, description: 'Blended mango crush with coconut cream & whipped vanilla.', icon: '🥭', popular: true, isAvailable: true, trackStock: true, stockQuantity: 28, lowStockAlert: 10, stockHistory: [] },
-];
+function resolveProductTenantId(req) {
+  const authUser = req.user || decodeAuthToken(req);
+  if (authUser?.role === 'superadmin') {
+    return (
+      req.query?.shopId ||
+      req.body?.tenantId ||
+      req.headers['x-tenant-id'] ||
+      authUser?.tenantId ||
+      'shop_laban_01'
+    );
+  }
+  return authUser?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01';
+}
+
+async function runInProductTenantScope(tenantId, fn) {
+  const existing = tenantStorage.getStore();
+  if (existing && existing.tenantId === tenantId) {
+    return fn();
+  }
+  return tenantStorage.run({ tenantId }, fn);
+}
+
+function buildAutoVariantSku(baseName, baseSku, varName, index, usedSkus) {
+  const prefix =
+    (baseSku && String(baseSku).trim()) ||
+    `${String(baseName || 'ITM')
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase()
+      .slice(0, 3) || 'ITM'}-001`;
+  const varCode =
+    String(varName || 'V')
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase()
+      .slice(0, 3) || `V${index + 1}`;
+  let candidate = `${prefix}-${varCode}`;
+  let counter = 2;
+  while (usedSkus.has(candidate.toUpperCase())) {
+    candidate = `${prefix}-${varCode}${counter}`;
+    counter += 1;
+  }
+  return candidate;
+}
+
+function validateAndNormalizeVariants({ itemType, variants, baseName = '', baseSku = '' }) {
+  if (itemType !== 'variants') {
+    return { variants: Array.isArray(variants) ? variants : [], minPrice: null, totalStock: null };
+  }
+
+  if (!Array.isArray(variants) || variants.length === 0) {
+    return { error: 'At least one variant is required when Item Type is set to Variants.' };
+  }
+
+  const seenNames = new Set();
+  const usedSkus = new Set();
+  const normalized = [];
+
+  for (let i = 0; i < variants.length; i += 1) {
+    const raw = variants[i] || {};
+    const cleanName = String(raw.name || '').trim();
+    if (!cleanName) {
+      return { error: `Variant at row ${i + 1} is missing a Variant Name.` };
+    }
+
+    const nameKey = cleanName.toLowerCase();
+    if (seenNames.has(nameKey)) {
+      return { error: `Duplicate variant name "${cleanName}" is not allowed within the same item.` };
+    }
+    seenNames.add(nameKey);
+
+    const vPrice = Number(raw.price);
+    if (isNaN(vPrice) || vPrice <= 0) {
+      return { error: `Selling price for variant "${cleanName}" must be greater than zero.` };
+    }
+
+    const rawStock = raw.stockQuantity !== undefined ? raw.stockQuantity : raw.stock;
+    const vStock = rawStock === undefined || rawStock === '' ? 0 : Number(rawStock);
+    if (isNaN(vStock) || vStock < 0) {
+      return { error: `Stock quantity for variant "${cleanName}" cannot be negative.` };
+    }
+
+    const rawMrp = raw.mrp !== undefined && raw.mrp !== '' ? Number(raw.mrp) : vPrice;
+    if (isNaN(rawMrp) || rawMrp < 0) {
+      return { error: `MRP for variant "${cleanName}" cannot be negative.` };
+    }
+
+    let cleanSku = String(raw.sku || '').trim();
+    if (!cleanSku) {
+      cleanSku = buildAutoVariantSku(baseName, baseSku, cleanName, i, usedSkus);
+    }
+    usedSkus.add(cleanSku.toUpperCase());
+
+    normalized.push({
+      ...(raw._id && mongoose.Types.ObjectId.isValid(String(raw._id)) ? { _id: raw._id } : {}),
+      name: cleanName,
+      sku: cleanSku,
+      price: vPrice,
+      mrp: rawMrp,
+      cost: Math.max(0, Number(raw.cost) || 0),
+      stockQuantity: vStock,
+      barcode: String(raw.barcode || '').trim(),
+      ...(raw.recipeId && mongoose.Types.ObjectId.isValid(String(raw.recipeId)) ? { recipeId: raw.recipeId } : {}),
+      isAvailable: raw.isAvailable !== undefined ? Boolean(raw.isAvailable) : true,
+    });
+  }
+
+  const minPrice = Math.min(...normalized.map((v) => v.price));
+  const totalStock = normalized.reduce((sum, v) => sum + Number(v.stockQuantity || 0), 0);
+
+  return { variants: normalized, minPrice, totalStock };
+}
+
+// Fallback in-memory catalog when MongoDB connection is disconnected (starts clean with no dummy items)
+export let memoryProducts = [];
 
 // Auto-seeding helper (No-op for clean multi-tenant architecture)
 export const seedInitialProductsIfEmpty = async () => {};
 
-// GET /api/products/inventory - Get products with computed stock stats
-router.get('/inventory', async (req, res, next) => {
+// GET /api/products/transactions - Inventory transaction history (Recipe sales, refunds, cancellations, adjustments)
+router.get('/transactions', async (req, res, next) => {
   try {
     const authUser = decodeAuthToken(req);
     const queryTenantId =
       authUser?.role === 'superadmin'
-        ? (req.query.shopId || null)
-        : (authUser?.tenantId || req.tenantId || null);
+        ? (req.query.shopId || authUser?.tenantId || 'shop_laban_01')
+        : (authUser?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01');
+
+    const { type, productId, orderNumber, search, limit = 200 } = req.query;
+
+    if (mongoose.connection.readyState === 1) {
+      return await tenantStorage.run({ tenantId: queryTenantId }, async () => {
+        const filter = { tenantId: queryTenantId };
+        if (type && type !== 'ALL') {
+          filter.transactionType = type;
+        }
+        if (productId && mongoose.Types.ObjectId.isValid(String(productId))) {
+          filter.productId = productId;
+        }
+        if (orderNumber) {
+          filter.orderNumber = { $regex: String(orderNumber).trim(), $options: 'i' };
+        }
+        if (search && String(search).trim()) {
+          const rx = new RegExp(String(search).trim(), 'i');
+          filter.$or = [
+            { ingredientName: rx },
+            { recipeName: rx },
+            { orderNumber: rx },
+            { reason: rx },
+          ];
+        }
+
+        const transactions = await InventoryTransaction.find(filter)
+          .sort({ createdAt: -1 })
+          .limit(Math.min(Number(limit) || 200, 500))
+          .lean();
+
+        return res.json({
+          success: true,
+          count: transactions.length,
+          transactions,
+        });
+      });
+    }
+
+    let memList = memoryInventoryTransactions.filter(
+      (tx) => !tx.tenantId || String(tx.tenantId) === String(queryTenantId)
+    );
+    if (type && type !== 'ALL') memList = memList.filter((t) => t.transactionType === type);
+    if (productId) memList = memList.filter((t) => String(t.productId) === String(productId));
+    if (orderNumber) {
+      const qOrd = String(orderNumber).trim().toLowerCase();
+      memList = memList.filter((t) => String(t.orderNumber || '').toLowerCase().includes(qOrd));
+    }
+    if (search && String(search).trim()) {
+      const q = String(search).trim().toLowerCase();
+      memList = memList.filter(
+        (t) =>
+          String(t.ingredientName || '').toLowerCase().includes(q) ||
+          String(t.recipeName || '').toLowerCase().includes(q) ||
+          String(t.orderNumber || '').toLowerCase().includes(q)
+      );
+    }
+    return res.json({
+      success: true,
+      count: memList.length,
+      transactions: memList.slice(0, Math.min(Number(limit) || 200, 500)),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/products/inventory - Get products with computed stock stats
+router.get('/inventory', async (req, res, next) => {
+  try {
+    const queryTenantId = resolveProductTenantId(req);
     const inventoryFilter = queryTenantId ? { tenantId: queryTenantId } : {};
 
     let products = [];
     if (mongoose.connection.readyState === 1) {
-      products = await Product.find(inventoryFilter).sort({ category: 1, name: 1 });
+      products = await runInProductTenantScope(queryTenantId, () =>
+        Product.find(inventoryFilter).sort({ category: 1, name: 1 })
+      );
     } else {
       products = memoryProducts.filter(
         (p) => !queryTenantId || String(p.tenantId) === String(queryTenantId)
@@ -105,52 +274,49 @@ router.get('/inventory', async (req, res, next) => {
 // GET /api/products - List all products with optional filters
 router.get('/', async (req, res, next) => {
   try {
-    const { category, isAvailable, search } = req.query;
+    const { category, isAvailable, search, posOnly } = req.query;
+    const isPosOnly = String(posOnly || '').toLowerCase() === 'true';
+    const queryTenantId = resolveProductTenantId(req);
 
     if (mongoose.connection.readyState === 1) {
-      const filter = {};
-      const authUser = req.user || decodeAuthToken(req);
-      const queryTenantId =
-        authUser?.role === 'superadmin'
-          ? req.query.shopId || null
-          : authUser?.tenantId || req.tenantId || null;
+      return await runInProductTenantScope(queryTenantId, async () => {
+        const filter = {};
+        if (queryTenantId) {
+          filter.tenantId = queryTenantId;
+        }
+        if (category && category !== 'All') {
+          filter.category = category;
+        }
+        if (isPosOnly) {
+          filter.isAvailable = true;
+          filter.itemType = { $ne: 'category' };
+        } else if (isAvailable !== undefined) {
+          filter.isAvailable = isAvailable === 'true';
+        }
+        if (search) {
+          filter.name = { $regex: search, $options: 'i' };
+        }
 
-      if (queryTenantId) {
-        filter.tenantId = queryTenantId;
-      }
-      if (category && category !== 'All') {
-        filter.category = category;
-      }
-      if (isAvailable !== undefined) {
-        filter.isAvailable = isAvailable === 'true';
-      }
-      if (search) {
-        filter.name = { $regex: search, $options: 'i' };
-      }
-
-      const products = await Product.find(filter).sort({ category: 1, name: 1 });
-      return res.status(200).json({
-        success: true,
-        source: 'mongodb',
-        count: products.length,
-        data: products,
+        const products = await Product.find(filter).sort({ category: 1, name: 1 });
+        return res.status(200).json({
+          success: true,
+          source: 'mongodb',
+          count: products.length,
+          data: products,
+        });
       });
     }
 
     // In-memory fallback
-    const authUser = decodeAuthToken(req);
-    const queryTenantId =
-      authUser?.role === 'superadmin'
-        ? req.query.shopId || null
-        : authUser?.tenantId || 'shop_laban_01';
-
     let list = memoryProducts.filter(
       (p) => !queryTenantId || (p.tenantId || 'shop_laban_01') === queryTenantId
     );
     if (category && category !== 'All') {
       list = list.filter((p) => p.category === category);
     }
-    if (isAvailable !== undefined) {
+    if (isPosOnly) {
+      list = list.filter((p) => p.isAvailable !== false && p.itemType !== 'category');
+    } else if (isAvailable !== undefined) {
       list = list.filter((p) => String(p.isAvailable) === isAvailable);
     }
     if (search) {
@@ -222,15 +388,46 @@ router.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res
       });
     }
 
-    if (price === undefined || typeof price !== 'number' || price < 0) {
+    if (itemType === 'variants') {
+      if (price !== undefined && (typeof Number(price) !== 'number' || isNaN(Number(price)) || Number(price) < 0)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Product price must be a valid non-negative number.',
+        });
+      }
+    } else if (price === undefined || typeof price !== 'number' || price < 0) {
       return res.status(400).json({
         success: false,
         error: 'Product price is required and must be a non-negative number.',
       });
     }
 
+    const variantValidation = validateAndNormalizeVariants({
+      itemType,
+      variants,
+      baseName: name,
+      baseSku: sku,
+    });
+    if (variantValidation.error) {
+      return res.status(400).json({
+        success: false,
+        error: variantValidation.error,
+      });
+    }
+
+    const normalizedVariants = variantValidation.variants;
+    const effectivePrice =
+      itemType === 'variants' && variantValidation.minPrice !== null
+        ? (Number(price) > 0 ? Number(price) : variantValidation.minPrice)
+        : Number(price);
+
     const trackStockVal = trackStock !== undefined ? Boolean(trackStock) : true;
-    const stockQtyVal = stockQuantity !== undefined ? Math.max(0, Number(stockQuantity) || 0) : 50;
+    const stockQtyVal =
+      itemType === 'variants' && variantValidation.totalStock !== null
+        ? variantValidation.totalStock
+        : stockQuantity !== undefined
+          ? Math.max(0, Number(stockQuantity) || 0)
+          : 50;
     const lowStockVal = lowStockAlert !== undefined ? Math.max(0, Number(lowStockAlert) || 0) : 10;
     const staffName = req.user?.name || req.admin?.username || 'Admin Staff';
     const productTenantId =
@@ -268,7 +465,7 @@ router.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res
         tenantId: productTenantId,
         name: name.trim(),
         category: category.trim(),
-        price,
+        price: effectivePrice,
         description: description ? description.trim() : '',
         icon: icon || (category === 'Drink' ? '🥤' : '🍰'),
         isAvailable: isAvailable !== undefined ? Boolean(isAvailable) : true,
@@ -279,7 +476,7 @@ router.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res
         itemType,
         sku: sku ? sku.trim() : '',
         barcode: barcode ? barcode.trim() : '',
-        mrp: Number(mrp) || price,
+        mrp: Number(mrp) || effectivePrice,
         hsn: hsn ? hsn.trim() : '',
         brand: brand ? brand.trim() : '',
         unit: unit || 'NOS',
@@ -296,7 +493,7 @@ router.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res
         trackSerial: Boolean(trackSerial),
         isService: Boolean(isService),
         dietaryTags: Array.isArray(dietaryTags) ? dietaryTags : [],
-        variants: Array.isArray(variants) ? variants : [],
+        variants: normalizedVariants,
         compositeItems: Array.isArray(compositeItems) ? compositeItems : [],
         modifiers: Array.isArray(modifiers) ? modifiers : [],
         stockHistory: [
@@ -354,7 +551,7 @@ router.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res
       tenantId: productTenantId,
       name: name.trim(),
       category: category.trim(),
-      price,
+      price: effectivePrice,
       description: description ? description.trim() : '',
       icon: icon || (category === 'Drink' ? '🥤' : '🍰'),
       isAvailable: isAvailable !== undefined ? Boolean(isAvailable) : true,
@@ -365,7 +562,7 @@ router.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res
       itemType,
       sku: sku ? sku.trim() : '',
       barcode: barcode ? barcode.trim() : '',
-      mrp: Number(mrp) || price,
+      mrp: Number(mrp) || effectivePrice,
       hsn: hsn ? hsn.trim() : '',
       brand: brand ? brand.trim() : '',
       unit: unit || 'NOS',
@@ -382,7 +579,7 @@ router.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res
       trackSerial: Boolean(trackSerial),
       isService: Boolean(isService),
       dietaryTags: Array.isArray(dietaryTags) ? dietaryTags : [],
-      variants: Array.isArray(variants) ? variants : [],
+      variants: normalizedVariants,
       compositeItems: Array.isArray(compositeItems) ? compositeItems : [],
       modifiers: Array.isArray(modifiers) ? modifiers : [],
       stockHistory: [
@@ -528,8 +725,32 @@ router.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, res
         });
       }
       if (existing) {
+        const effectiveItemType = itemType !== undefined ? itemType : (existing.itemType || 'standard');
+        const nextName = name !== undefined ? name.trim() : existing.name;
+        const nextSku = sku !== undefined ? sku.trim() : existing.sku;
+        const rawIncomingVariants = variants !== undefined ? variants : existing.variants;
+
+        let validatedVariantPack = null;
+        if (effectiveItemType === 'variants' && (variants !== undefined || itemType === 'variants')) {
+          validatedVariantPack = validateAndNormalizeVariants({
+            itemType: effectiveItemType,
+            variants: rawIncomingVariants,
+            baseName: nextName,
+            baseSku: nextSku,
+          });
+          if (validatedVariantPack.error) {
+            return res.status(400).json({
+              success: false,
+              error: validatedVariantPack.error,
+            });
+          }
+        }
+
         // Enforce separate permission check for price changes!
-        const targetPrice = price !== undefined ? Number(price) : Number(existing.price);
+        let targetPrice = price !== undefined ? Number(price) : Number(existing.price);
+        if (effectiveItemType === 'variants' && validatedVariantPack?.minPrice !== null && (!price || Number(price) <= 0)) {
+          targetPrice = validatedVariantPack.minPrice;
+        }
         const existingPrice = Number(existing.price);
         if (targetPrice !== existingPrice) {
           const userPermissions = Array.isArray(req.user?.permissions) ? req.user.permissions : [];
@@ -543,7 +764,7 @@ router.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, res
         }
 
         const updateData = {
-          name: name !== undefined ? name.trim() : existing.name,
+          name: nextName,
           category: category !== undefined ? category.trim() : existing.category,
           price: targetPrice,
           description: description !== undefined ? description.trim() : existing.description,
@@ -555,7 +776,7 @@ router.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, res
         if (trackStock !== undefined) updateData.trackStock = Boolean(trackStock);
         if (lowStockAlert !== undefined) updateData.lowStockAlert = Math.max(0, Number(lowStockAlert));
         if (itemType !== undefined) updateData.itemType = itemType;
-        if (sku !== undefined) updateData.sku = sku.trim();
+        if (sku !== undefined) updateData.sku = nextSku;
         if (barcode !== undefined) updateData.barcode = barcode.trim();
         if (mrp !== undefined) updateData.mrp = Number(mrp) || targetPrice;
         if (hsn !== undefined) updateData.hsn = hsn.trim();
@@ -574,11 +795,16 @@ router.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, res
         if (trackSerial !== undefined) updateData.trackSerial = Boolean(trackSerial);
         if (isService !== undefined) updateData.isService = Boolean(isService);
         if (dietaryTags !== undefined) updateData.dietaryTags = Array.isArray(dietaryTags) ? dietaryTags : [];
-        if (variants !== undefined) updateData.variants = Array.isArray(variants) ? variants : [];
+        if (validatedVariantPack) {
+          updateData.variants = validatedVariantPack.variants;
+          updateData.stockQuantity = validatedVariantPack.totalStock;
+        } else if (variants !== undefined) {
+          updateData.variants = Array.isArray(variants) ? variants : [];
+        }
         if (compositeItems !== undefined) updateData.compositeItems = Array.isArray(compositeItems) ? compositeItems : [];
         if (modifiers !== undefined) updateData.modifiers = Array.isArray(modifiers) ? modifiers : [];
 
-        if (stockQuantity !== undefined) {
+        if (stockQuantity !== undefined && effectiveItemType !== 'variants') {
           const newQty = Math.max(0, Number(stockQuantity));
           const prevQty = Number(existing.stockQuantity ?? 0);
           if (newQty !== prevQty) {
@@ -779,7 +1005,23 @@ router.delete('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, 
 router.post('/:id/adjust-stock', requirePermission(PERMISSIONS.STOCK_MANAGE), async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { adjustmentType, quantity, targetQuantity, reason, staff } = req.body;
+    const {
+      adjustmentType: rawAdjType,
+      type: legacyType,
+      quantity: rawQty,
+      quantityChange: legacyQtyChange,
+      targetQuantity,
+      reason,
+      staff,
+    } = req.body;
+
+    const adjustmentType = rawAdjType || legacyType || (Number(legacyQtyChange) < 0 ? 'wasted' : 'added');
+    const quantity =
+      rawQty !== undefined
+        ? rawQty
+        : legacyQtyChange !== undefined
+          ? Math.abs(Number(legacyQtyChange))
+          : undefined;
 
     const allowedTypes = ['added', 'damaged', 'wasted', 'corrected', 'restocked'];
     if (!adjustmentType || !allowedTypes.includes(adjustmentType)) {
@@ -843,6 +1085,27 @@ router.post('/:id/adjust-stock', requirePermission(PERMISSIONS.STOCK_MANAGE), as
       });
 
       await product.save();
+
+      // Record unified InventoryTransaction entry
+      const txSignedDelta = roundStock(newStock - prevStock);
+      await InventoryTransaction.create({
+        tenantId: product.tenantId || req.user?.tenantId || 'shop_laban_01',
+        productId: product._id,
+        ingredientName: product.name,
+        previousStock: roundStock(prevStock),
+        deductedQuantity: txSignedDelta,
+        quantityChanged: txSignedDelta,
+        remainingStock: roundStock(newStock),
+        unit: normalizeUnit(product.unit || 'piece'),
+        transactionType:
+          adjustmentType === 'added' || adjustmentType === 'restocked'
+            ? 'Purchase'
+            : adjustmentType === 'damaged' || adjustmentType === 'wasted'
+              ? 'Wastage'
+              : 'Manual Adjustment',
+        reason: noteReason || `Manual adjustment (${adjustmentType})`,
+        staff: staff || req.user?.name || 'Admin',
+      }).catch(() => {});
 
       await logActivity(req, 'STOCK_ADJUSTED', 'Product', `Stock ${adjustmentType} for ${product.name} (Δ: ${movementDelta}, new stock: ${newStock})`, {
         targetId: String(product._id),

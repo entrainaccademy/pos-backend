@@ -120,6 +120,7 @@ export async function provisionTenantDatabase(shopId, shopData, adminData) {
     'wastage',
     'shifts',
     'attendance',
+    'restauranttables',
     'activitylogs',
   ];
 
@@ -203,7 +204,7 @@ export async function provisionTenantDatabase(shopId, shopData, adminData) {
     gstRate: 5,
     taxPricingType: 'exclusive',
     receiptFooter: `Thank you for visiting ${(shopData.name || 'our shop').trim()}! Please visit again.`,
-    paperSize: '80mm',
+    paperSize: '88mm',
     currency: 'INR',
     currencySymbol: '₹',
     createdAt: new Date(),

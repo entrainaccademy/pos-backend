@@ -65,8 +65,8 @@ const settingSchema = new mongoose.Schema(
     // Printing Settings
     paperSize: {
       type: String,
-      enum: ['58mm', '80mm'],
-      default: '80mm',
+      enum: ['58mm', '80mm', '88mm'],
+      default: '88mm',
     },
     showGstin: {
       type: Boolean,
@@ -87,6 +87,12 @@ const settingSchema = new mongoose.Schema(
     showFooterNote: {
       type: Boolean,
       default: true,
+    },
+
+    // Table-Based Ordering Setting (default OFF per tenant)
+    enableTableBasedOrdering: {
+      type: Boolean,
+      default: false,
     },
   },
   {
