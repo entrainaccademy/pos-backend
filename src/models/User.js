@@ -70,8 +70,46 @@ const userSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['active', 'inactive'],
+      enum: ['active', 'inactive', 'pending_activation'],
       default: 'active',
+    },
+    activationTokenHash: {
+      type: String,
+      default: null,
+      index: true,
+    },
+    activationTokenExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    activationTokenUsedAt: {
+      type: Date,
+      default: null,
+    },
+    activatedAt: {
+      type: Date,
+      default: null,
+    },
+    resetTokenHash: {
+      type: String,
+      default: null,
+      index: true,
+    },
+    resetTokenExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    resetTokenUsedAt: {
+      type: Date,
+      default: null,
+    },
+    lastResetEmailSentAt: {
+      type: Date,
+      default: null,
+    },
+    passwordUpdatedAt: {
+      type: Date,
+      default: null,
     },
     salary: {
       type: Number,

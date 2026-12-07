@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import RestaurantTable from '../models/RestaurantTable.js';
 import Order from '../models/Order.js';
 import { memoryOrders } from './orderRoutes.js';
-import { verifyManager, authenticateUser, decodeAuthToken } from '../middleware/authMiddleware.js';
+import { verifyManager, verifyRoles, authenticateUser, decodeAuthToken } from '../middleware/authMiddleware.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
 import { logActivity } from '../models/ActivityLog.js';
 
@@ -201,7 +201,7 @@ router.get('/', async (req, res, next) => {
 });
 
 // POST /api/tables - Add a new restaurant table (Admin / Manager)
-router.post('/', verifyManager, async (req, res, next) => {
+router.post('/', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), async (req, res, next) => {
   try {
     const tenantId = resolveTableTenantId(req);
     const {
@@ -293,6 +293,13 @@ router.post('/', verifyManager, async (req, res, next) => {
 // POST /api/tables/transfer - Move an active Dine In order from sourceTable to destinationTable
 router.post('/transfer', authenticateUser, async (req, res, next) => {
   try {
+    const callerRole = String(req.user?.role || '').toLowerCase();
+    if (!['cashier', 'waiter'].includes(callerRole)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. Only Cashier or Waiter floor accounts can transfer tables.',
+      });
+    }
     const tenantId = resolveTableTenantId(req);
     const { sourceTableId, destinationTableId } = req.body || {};
 
@@ -495,6 +502,13 @@ router.post('/transfer', authenticateUser, async (req, res, next) => {
 // POST /api/tables/merge - Combine physical tables for a shared group seating
 router.post('/merge', authenticateUser, async (req, res, next) => {
   try {
+    const callerRole = String(req.user?.role || '').toLowerCase();
+    if (!['cashier', 'waiter'].includes(callerRole)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. Only Cashier or Waiter floor accounts can merge tables.',
+      });
+    }
     const tenantId = resolveTableTenantId(req);
     const { primaryTableId, secondaryTableIds = [] } = req.body || {};
 
@@ -707,7 +721,7 @@ router.post('/unmerge', authenticateUser, async (req, res, next) => {
 });
 
 // PUT /api/tables/:id - Edit table details
-router.put('/:id', verifyManager, async (req, res, next) => {
+router.put('/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), async (req, res, next) => {
   try {
     const tenantId = resolveTableTenantId(req);
     const { id } = req.params;
@@ -822,7 +836,7 @@ router.put('/:id', verifyManager, async (req, res, next) => {
 });
 
 // PATCH /api/tables/:id/toggle - Activate or deactivate table
-router.patch('/:id/toggle', verifyManager, async (req, res, next) => {
+router.patch('/:id/toggle', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), async (req, res, next) => {
   try {
     const tenantId = resolveTableTenantId(req);
     const { id } = req.params;
@@ -873,7 +887,7 @@ router.patch('/:id/toggle', verifyManager, async (req, res, next) => {
 });
 
 // DELETE /api/tables/:id - Delete table when no active orders exist
-router.delete('/:id', verifyManager, async (req, res, next) => {
+router.delete('/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), async (req, res, next) => {
   try {
     const tenantId = resolveTableTenantId(req);
     const { id } = req.params;

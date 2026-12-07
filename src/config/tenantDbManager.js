@@ -231,7 +231,10 @@ export async function provisionTenantDatabase(shopId, shopData, adminData) {
     shopName: (shopData.name || '').trim(),
     branch: (shopData.branch || 'Main Branch').trim(),
     phone: (shopData.phone || adminData.phone || '').trim(),
-    status: 'active',
+    status: adminData.status || 'active',
+    activationTokenHash: adminData.activationTokenHash || null,
+    activationTokenExpiresAt: adminData.activationTokenExpiresAt || null,
+    activationTokenUsedAt: adminData.activationTokenUsedAt || null,
     permissions: Object.values(PERMISSIONS).filter(
       (p) => !p.startsWith('platform:') && !p.startsWith('shops:')
     ),

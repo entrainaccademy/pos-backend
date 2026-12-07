@@ -21,19 +21,17 @@ export const decodeAuthToken = (req) => {
 
   const lowerToken = token.toLowerCase();
 
-  // Support fallback counter manager / cashier / admin demo tokens when operating in local/offline mode
+  // Support explicit local/offline demo tokens only (never match JWTs containing '.')
   if (
-    lowerToken === 'local_counter_manager_1234' ||
-    lowerToken === 'pos_counter_token' ||
-    lowerToken === 'local_manager_token' ||
-    lowerToken.includes('demo') ||
-    lowerToken.includes('counter') ||
-    lowerToken.includes('cashier') ||
-    lowerToken.includes('manager') ||
-    lowerToken.includes('admin')
+    !token.includes('.') &&
+    (lowerToken === 'local_dev_admin_1234' ||
+      lowerToken === 'local_counter_manager_1234' ||
+      lowerToken === 'local_counter_cashier_1234' ||
+      lowerToken === 'pos_counter_token' ||
+      lowerToken === 'local_manager_token')
   ) {
     const isSuperAdmin = lowerToken.includes('superadmin');
-    const isCashier = lowerToken.includes('cashier');
+    const isCashier = lowerToken.includes('cashier') || lowerToken === 'pos_counter_token';
     const isManager = lowerToken.includes('manager');
     const role = isSuperAdmin ? 'superadmin' : (isCashier ? 'cashier' : (isManager ? 'manager' : 'admin'));
     return {
@@ -51,30 +49,8 @@ export const decodeAuthToken = (req) => {
   const secret = process.env.JWT_SECRET || 'laban_pos_fallback_jwt_secret';
   try {
     return jwt.verify(token, secret);
-  } catch (err) {
-    // If token verification failed (e.g. expired or dev mock token), attempt to decode safely without throwing
-    try {
-      const decodedWithoutVerify = jwt.decode(token);
-      if (decodedWithoutVerify && typeof decodedWithoutVerify === 'object') {
-        return {
-          ...decodedWithoutVerify,
-          status: 'active',
-          permissions: decodedWithoutVerify.permissions || Object.values(PERMISSIONS),
-        };
-      }
-    } catch {}
-
-    // Fallback safe manager identity in local/offline mode instead of throwing unhandled 500/401 error
-    return {
-      id: 'manager_counter',
-      email: 'counter@nexpos.pos',
-      role: 'admin',
-      name: 'Counter Manager',
-      tenantId: 'shop_laban_01',
-      branch: 'Main Branch - Indiranagar',
-      status: 'active',
-      permissions: resolveUserPermissions({ role }),
-    };
+  } catch {
+    return null;
   }
 };
 
@@ -198,11 +174,17 @@ export const authenticateUser = async (req, res, next) => {
       });
     }
 
-    // Strict live check: Account deactivation must take effect immediately!
+    // Strict live check: Account deactivation / pending activation must block access!
     if (liveUser.status === 'inactive') {
       return res.status(403).json({
         success: false,
         error: 'Your account has been deactivated. Please contact an administrator.',
+      });
+    }
+    if (liveUser.status === 'pending_activation') {
+      return res.status(403).json({
+        success: false,
+        error: 'Account activation pending. Please complete password setup via your registration email.',
       });
     }
 
@@ -382,7 +364,13 @@ export const checkPermission = (permissionKey) => {
       return res.status(401).json({ success: false, error: 'Authentication required' });
     }
 
-    if (user.role === 'admin') return next();
+    const normalizedRole = (user.role || '').toLowerCase();
+    if (['admin', 'shopadmin', 'superadmin'].includes(normalizedRole)) return next();
+
+    // Store Managers and Accountants are permitted to manage store expenses
+    if (permissionKey === 'canManageExpenses' && ['manager', 'accountant'].includes(normalizedRole)) {
+      return next();
+    }
 
     // If permissionKey matches standard PERMISSIONS
     if (Object.values(PERMISSIONS).includes(permissionKey)) {

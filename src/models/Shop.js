@@ -70,6 +70,33 @@ const shopSchema = new mongoose.Schema(
       enum: ['Starter', 'Standard', 'Enterprise'],
       default: 'Standard',
     },
+    registrationEmailStatus: {
+      type: String,
+      enum: ['pending', 'sent', 'failed'],
+      default: 'pending',
+    },
+    registrationEmailSentAt: {
+      type: Date,
+      default: null,
+    },
+    registrationEmailError: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    registrationEmailAttempts: {
+      type: Number,
+      default: 0,
+    },
+    registrationEmailMessageId: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    activationCompletedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,

@@ -9,6 +9,7 @@ import { getTenantDb, getTenantDbName, tenantStorage } from '../config/tenantDbM
 import { verifyManager, authenticateUser } from '../middleware/authMiddleware.js';
 import { PERMISSIONS, resolveUserPermissions } from '../config/permissions.js';
 import { logActivity } from '../models/ActivityLog.js';
+import { generateActivationToken, hashActivationToken, sendPasswordResetEmail } from '../services/emailService.js';
 
 const router = express.Router();
 
@@ -341,7 +342,7 @@ router.post('/login', async (req, res, next) => {
       }
     }
 
-    if (!isMatch && isSuperAdmin && password === defaultSuperAdminPassword) {
+    if (!isMatch && isSuperAdmin && !userRecord.passwordUpdatedAt && password === defaultSuperAdminPassword) {
       isMatch = true;
     }
 
@@ -363,6 +364,16 @@ router.post('/login', async (req, res, next) => {
       return res.status(403).json({
         success: false,
         error: 'Your account is deactivated. Please contact store management.',
+      });
+    }
+
+    if (userRecord.status === 'pending_activation') {
+      await logActivity(req, 'LOGIN_BLOCKED', 'Auth', `Pending activation account attempted login: ${normalizedEmail}`, {
+        outcome: 'DENIED',
+      });
+      return res.status(403).json({
+        success: false,
+        error: 'Your account is awaiting activation. Please open the setup link sent to your email to create your password first.',
       });
     }
 
@@ -664,6 +675,26 @@ router.post('/change-password', verifyManager, async (req, res, next) => {
   }
 });
 
+// GET /api/auth/me - Validate active token & return live backend-verified user/role
+router.get('/me', authenticateUser, async (req, res) => {
+  return res.status(200).json({
+    success: true,
+    user: {
+      id: req.user.id,
+      name: req.user.name,
+      email: req.user.email,
+      role: req.user.role,
+      tenantId: req.user.tenantId,
+      shopName: req.user.shopName,
+      branch: req.user.branch,
+      status: req.user.status,
+      avatar: req.user.avatar || '',
+      permissions: req.user.permissions || [],
+      rawPermissions: req.user.rawPermissions || {},
+    },
+  });
+});
+
 // POST /api/auth/logout - Marks active cashier attendance as CHECK OUT only on explicit logout
 router.post('/logout', authenticateUser, async (req, res, next) => {
   try {
@@ -741,18 +772,648 @@ router.post('/logout', authenticateUser, async (req, res, next) => {
   }
 });
 
-// POST /api/auth/reset-password
-router.post('/reset-password', async (req, res, next) => {
+// GET /api/auth/activate-account/verify - Verify a single-use 15-minute Shop Admin activation token
+router.get('/activate-account/verify', async (req, res, next) => {
   try {
-    const { email } = req.body;
-    if (!email) {
-      return res.status(400).json({ success: false, error: 'Email is required.' });
+    const rawToken = String(req.query.token || '').trim();
+    if (!rawToken) {
+      return res.status(400).json({ success: false, error: 'Activation token is required.' });
+    }
+
+    const tokenHash = hashActivationToken(rawToken);
+    let userDoc = null;
+
+    if (mongoose.connection.readyState === 1) {
+      userDoc = await MasterUser.findOne({ activationTokenHash: tokenHash }).select('-password').lean();
+    } else {
+      userDoc = memoryUsers.find((u) => u.activationTokenHash === tokenHash) || null;
+    }
+
+    if (!userDoc) {
+      return res.status(404).json({
+        success: false,
+        error: 'Invalid or already used activation link. Request a new registration email from Super Admin if needed.',
+      });
+    }
+
+    if (userDoc.activationTokenUsedAt) {
+      return res.status(410).json({
+        success: false,
+        error: 'This activation link has already been used.',
+      });
+    }
+
+    if (!userDoc.activationTokenExpiresAt || new Date(userDoc.activationTokenExpiresAt) <= new Date()) {
+      return res.status(410).json({
+        success: false,
+        error: 'This activation link has expired (15-minute limit). Please ask Super Admin to resend the registration email.',
+      });
     }
 
     return res.status(200).json({
       success: true,
-      message: 'Password reset instructions have been dispatched to your email address.',
+      account: {
+        name: userDoc.name,
+        email: userDoc.email,
+        shopName: userDoc.shopName || 'NexPOS Shop',
+        tenantId: userDoc.tenantId || null,
+        branch: userDoc.branch || 'Main Branch',
+      },
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/auth/activate-account - Complete first-login password setup using single-use token
+router.post('/activate-account', async (req, res, next) => {
+  try {
+    const { token, password } = req.body || {};
+    const rawToken = String(token || '').trim();
+
+    if (!rawToken) {
+      return res.status(400).json({ success: false, error: 'Activation token is required.' });
+    }
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        error: 'Password must be at least 6 characters long.',
+      });
+    }
+
+    const tokenHash = hashActivationToken(rawToken);
+    const now = new Date();
+    const hashedPassword = await bcrypt.hash(String(password), 10);
+
+    if (mongoose.connection.readyState === 1) {
+      // Atomic single-use token consumption
+      const consumedUser = await MasterUser.findOneAndUpdate(
+        {
+          activationTokenHash: tokenHash,
+          activationTokenUsedAt: null,
+          activationTokenExpiresAt: { $gt: now },
+        },
+        {
+          $set: {
+            password: hashedPassword,
+            status: 'active',
+            activatedAt: now,
+            activationTokenUsedAt: now,
+            activationTokenHash: null,
+          },
+        },
+        { new: true }
+      ).lean();
+
+      if (!consumedUser) {
+        const existing = await MasterUser.findOne({ activationTokenHash: tokenHash }).lean();
+        if (existing?.activationTokenUsedAt) {
+          return res.status(410).json({ success: false, error: 'This activation link has already been used.' });
+        }
+        if (existing && (!existing.activationTokenExpiresAt || new Date(existing.activationTokenExpiresAt) <= now)) {
+          return res.status(410).json({
+            success: false,
+            error: 'This activation link has expired (15-minute limit). Please ask Super Admin to resend the registration email.',
+          });
+        }
+        return res.status(404).json({
+          success: false,
+          error: 'Invalid or already used activation link.',
+        });
+      }
+
+      if (consumedUser.tenantId) {
+        const tenantDb = getTenantDb(consumedUser.tenantId);
+        await tenantDb.collection('users').updateOne(
+          { email: consumedUser.email, tenantId: consumedUser.tenantId },
+          {
+            $set: {
+              password: hashedPassword,
+              status: 'active',
+              activatedAt: now,
+              activationTokenUsedAt: now,
+              activationTokenHash: null,
+              updatedAt: now,
+            },
+          }
+        );
+
+        await Shop.updateOne(
+          { shopId: consumedUser.tenantId },
+          { $set: { activationCompletedAt: now } }
+        );
+      }
+
+      await logActivity(
+        req,
+        'ACCOUNT_ACTIVATED',
+        'Auth',
+        `Shop Admin [${consumedUser.email}] activated account and set initial password`,
+        {
+          userId: consumedUser._id,
+          userName: consumedUser.name,
+          userRole: consumedUser.role,
+          tenantId: consumedUser.tenantId,
+        }
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: 'Password set and shop admin account activated successfully. You can now sign in.',
+        account: {
+          email: consumedUser.email,
+          shopName: consumedUser.shopName,
+          tenantId: consumedUser.tenantId,
+        },
+      });
+    } else {
+      // In-memory fallback
+      const memUser = memoryUsers.find((u) => u.activationTokenHash === tokenHash);
+      if (!memUser) {
+        return res.status(404).json({
+          success: false,
+          error: 'Invalid or already used activation link.',
+        });
+      }
+      if (memUser.activationTokenUsedAt) {
+        return res.status(410).json({ success: false, error: 'This activation link has already been used.' });
+      }
+      if (!memUser.activationTokenExpiresAt || new Date(memUser.activationTokenExpiresAt) <= now) {
+        return res.status(410).json({
+          success: false,
+          error: 'This activation link has expired (15-minute limit). Please ask Super Admin to resend the registration email.',
+        });
+      }
+
+      memUser.password = hashedPassword;
+      memUser.status = 'active';
+      memUser.activatedAt = now;
+      memUser.activationTokenUsedAt = now;
+      memUser.activationTokenHash = null;
+
+      if (memUser.tenantId) {
+        const memShop = memoryShops.find((s) => s.shopId === memUser.tenantId);
+        if (memShop) memShop.activationCompletedAt = now;
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: 'Password set and shop admin account activated successfully. You can now sign in.',
+        account: {
+          email: memUser.email,
+          shopName: memUser.shopName,
+          tenantId: memUser.tenantId,
+        },
+      });
+    }
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/auth/reset-password - Send a single-use 15-minute password reset link for any user role
+router.post('/reset-password', async (req, res, next) => {
+  try {
+    const { email } = req.body || {};
+    if (!email || !String(email).includes('@')) {
+      return res.status(400).json({ success: false, error: 'A valid email address is required.' });
+    }
+
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const defaultSuperAdminEmail = (process.env.SUPER_ADMIN_EMAIL || 'superadmin@posplatform.com').toLowerCase().trim();
+    const DUPLICATE_RESET_GUARD_MS = 15 * 1000;
+
+    let userRecord = null;
+    let resolvedTenantId = null;
+    let resolvedShopName = 'NexPOS';
+
+    if (mongoose.connection.readyState === 1) {
+      if (normalizedEmail === defaultSuperAdminEmail) {
+        userRecord = await MasterUser.findOne({ email: normalizedEmail }).lean();
+        resolvedShopName = 'Platform Central';
+      } else {
+        let masterUser = await MasterUser.findOne({ email: normalizedEmail }).lean();
+        if (masterUser) {
+          resolvedTenantId = masterUser.tenantId || null;
+          resolvedShopName = masterUser.shopName || 'NexPOS';
+          if (resolvedTenantId) {
+            const tenantDb = getTenantDb(resolvedTenantId);
+            const tenantUser = await tenantDb.collection('users').findOne({ email: normalizedEmail });
+            userRecord = tenantUser || masterUser;
+          } else {
+            userRecord = masterUser;
+          }
+        } else {
+          const shop = await Shop.findOne({ shopAdminEmail: normalizedEmail }).lean();
+          if (shop) {
+            resolvedTenantId = shop.shopId;
+            resolvedShopName = shop.name || 'NexPOS';
+            const tenantDb = getTenantDb(shop.shopId);
+            userRecord = await tenantDb.collection('users').findOne({ email: normalizedEmail });
+          }
+
+          if (!userRecord) {
+            const allShops = await Shop.find({ status: { $ne: 'inactive' } }).lean();
+            for (const s of allShops) {
+              try {
+                const tDb = getTenantDb(s.shopId);
+                const found = await tDb.collection('users').findOne({ email: normalizedEmail });
+                if (found) {
+                  userRecord = found;
+                  resolvedTenantId = s.shopId;
+                  resolvedShopName = s.name || 'NexPOS';
+                  await MasterUser.updateOne(
+                    { email: normalizedEmail },
+                    {
+                      $set: {
+                        name: found.name,
+                        email: normalizedEmail,
+                        password: found.password,
+                        role: found.role || 'cashier',
+                        tenantId: s.shopId,
+                        databaseName: s.databaseName || getTenantDbName(s.shopId),
+                        shopName: s.name,
+                        branch: found.branch || s.branch || 'Main Branch',
+                        status: found.status || 'active',
+                        permissions: found.permissions || [],
+                      },
+                    },
+                    { upsert: true }
+                  );
+                  break;
+                }
+              } catch (scanErr) {
+                console.warn(`[AUTH_RESET] Error scanning tenant [${s.shopId}]:`, scanErr.message);
+              }
+            }
+          }
+        }
+      }
+
+      // Generic 200 response if account does not exist or is deactivated (prevents enumeration)
+      if (!userRecord || userRecord.status === 'inactive') {
+        return res.status(200).json({
+          success: true,
+          message: 'If an active account exists with that email address, a password reset link has been sent.',
+        });
+      }
+
+      // Check shop status if tenant user
+      if (resolvedTenantId) {
+        const shopDoc = await Shop.findOne({ shopId: resolvedTenantId }).lean();
+        if (shopDoc && shopDoc.status === 'inactive') {
+          return res.status(403).json({
+            success: false,
+            error: `Access Denied. Shop [${shopDoc.name || resolvedTenantId}] is currently deactivated.`,
+          });
+        }
+        if (shopDoc?.name) resolvedShopName = shopDoc.name;
+      }
+
+      // Cooldown against duplicate submits
+      const lastSentAt = userRecord.lastResetEmailSentAt ? new Date(userRecord.lastResetEmailSentAt).getTime() : 0;
+      if (lastSentAt && Date.now() - lastSentAt < DUPLICATE_RESET_GUARD_MS) {
+        return res.status(429).json({
+          success: false,
+          error: 'A password reset link was just sent. Please wait a few seconds before trying again.',
+        });
+      }
+
+      const {
+        rawToken: resetToken,
+        tokenHash: resetTokenHash,
+        expiresAt: resetTokenExpiresAt,
+      } = generateActivationToken();
+      const now = new Date();
+
+      await MasterUser.updateOne(
+        { email: normalizedEmail },
+        {
+          $set: {
+            resetTokenHash,
+            resetTokenExpiresAt,
+            resetTokenUsedAt: null,
+            lastResetEmailSentAt: now,
+          },
+        }
+      );
+
+      if (resolvedTenantId) {
+        const tenantDb = getTenantDb(resolvedTenantId);
+        await tenantDb.collection('users').updateOne(
+          { email: normalizedEmail },
+          {
+            $set: {
+              resetTokenHash,
+              resetTokenExpiresAt,
+              resetTokenUsedAt: null,
+              lastResetEmailSentAt: now,
+            },
+          }
+        );
+      }
+
+      const delivery = await sendPasswordResetEmail({
+        user: {
+          name: userRecord.name,
+          email: normalizedEmail,
+          role: userRecord.role || 'cashier',
+          shopName: userRecord.shopName || resolvedShopName,
+        },
+        resetToken,
+        idempotencyKey: `pw-reset-${normalizedEmail}-${now.getTime()}`,
+      });
+
+      if (!delivery.success) {
+        return res.status(502).json({
+          success: false,
+          error: delivery.error || 'Failed to send password reset email. Please check email configuration.',
+        });
+      }
+
+      await logActivity(req, 'PASSWORD_RESET_REQUESTED', 'Auth', `Password reset link sent to ${normalizedEmail}`, {
+        userId: userRecord._id,
+        userName: userRecord.name,
+        userRole: userRecord.role,
+        tenantId: resolvedTenantId,
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: 'A password reset link has been sent to your registered email address (valid for 15 minutes).',
+      });
+    } else {
+      // In-memory fallback
+      userRecord = memoryUsers.find((u) => u.email === normalizedEmail) || null;
+      if (!userRecord || userRecord.status === 'inactive') {
+        return res.status(200).json({
+          success: true,
+          message: 'If an active account exists with that email address, a password reset link has been sent.',
+        });
+      }
+
+      if (userRecord.tenantId) {
+        const memShop = memoryShops.find((s) => s.shopId === userRecord.tenantId);
+        if (memShop && memShop.status === 'inactive') {
+          return res.status(403).json({
+            success: false,
+            error: `Access Denied. Shop [${memShop.name || userRecord.tenantId}] is currently deactivated.`,
+          });
+        }
+        if (memShop?.name) resolvedShopName = memShop.name;
+      }
+
+      const lastSentAt = userRecord.lastResetEmailSentAt ? new Date(userRecord.lastResetEmailSentAt).getTime() : 0;
+      if (lastSentAt && Date.now() - lastSentAt < DUPLICATE_RESET_GUARD_MS) {
+        return res.status(429).json({
+          success: false,
+          error: 'A password reset link was just sent. Please wait a few seconds before trying again.',
+        });
+      }
+
+      const {
+        rawToken: resetToken,
+        tokenHash: resetTokenHash,
+        expiresAt: resetTokenExpiresAt,
+      } = generateActivationToken();
+      const now = new Date();
+
+      userRecord.resetTokenHash = resetTokenHash;
+      userRecord.resetTokenExpiresAt = resetTokenExpiresAt;
+      userRecord.resetTokenUsedAt = null;
+      userRecord.lastResetEmailSentAt = now;
+
+      const delivery = await sendPasswordResetEmail({
+        user: {
+          name: userRecord.name,
+          email: normalizedEmail,
+          role: userRecord.role || 'cashier',
+          shopName: userRecord.shopName || resolvedShopName,
+        },
+        resetToken,
+        idempotencyKey: `pw-reset-${normalizedEmail}-${now.getTime()}`,
+      });
+
+      if (!delivery.success) {
+        return res.status(502).json({
+          success: false,
+          error: delivery.error || 'Failed to send password reset email.',
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: 'A password reset link has been sent to your registered email address (valid for 15 minutes).',
+      });
+    }
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/auth/reset-password/verify - Verify single-use 15-minute password reset link
+router.get('/reset-password/verify', async (req, res, next) => {
+  try {
+    const rawToken = String(req.query.token || '').trim();
+    if (!rawToken) {
+      return res.status(400).json({ success: false, error: 'Password reset token is required.' });
+    }
+
+    const tokenHash = hashActivationToken(rawToken);
+    let userDoc = null;
+
+    if (mongoose.connection.readyState === 1) {
+      userDoc = await MasterUser.findOne({ resetTokenHash: tokenHash }).select('-password').lean();
+    } else {
+      userDoc = memoryUsers.find((u) => u.resetTokenHash === tokenHash) || null;
+    }
+
+    if (!userDoc) {
+      return res.status(404).json({
+        success: false,
+        error: 'Invalid or already used password reset link. Please request a new one.',
+      });
+    }
+
+    if (userDoc.status === 'inactive') {
+      return res.status(403).json({
+        success: false,
+        error: 'This account is deactivated and cannot reset its password.',
+      });
+    }
+
+    if (userDoc.resetTokenUsedAt) {
+      return res.status(410).json({
+        success: false,
+        error: 'This password reset link has already been used.',
+      });
+    }
+
+    if (!userDoc.resetTokenExpiresAt || new Date(userDoc.resetTokenExpiresAt) <= new Date()) {
+      return res.status(410).json({
+        success: false,
+        error: 'This password reset link has expired (15-minute validity). Please request a new reset link.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      account: {
+        name: userDoc.name,
+        email: userDoc.email,
+        role: userDoc.role,
+        shopName: userDoc.shopName || (userDoc.role === 'superadmin' ? 'Platform Central' : 'NexPOS'),
+        tenantId: userDoc.tenantId || null,
+        branch: userDoc.branch || 'Main Branch',
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/auth/reset-password/confirm - Complete password reset using single-use token
+router.post('/reset-password/confirm', async (req, res, next) => {
+  try {
+    const { token, password } = req.body || {};
+    const rawToken = String(token || '').trim();
+
+    if (!rawToken) {
+      return res.status(400).json({ success: false, error: 'Password reset token is required.' });
+    }
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        error: 'New password must be at least 6 characters long.',
+      });
+    }
+
+    const tokenHash = hashActivationToken(rawToken);
+    const now = new Date();
+    const hashedPassword = await bcrypt.hash(String(password), 10);
+
+    if (mongoose.connection.readyState === 1) {
+      // Atomic single-use token consumption
+      const consumedUser = await MasterUser.findOneAndUpdate(
+        {
+          resetTokenHash: tokenHash,
+          resetTokenUsedAt: null,
+          resetTokenExpiresAt: { $gt: now },
+          status: { $ne: 'inactive' },
+        },
+        {
+          $set: {
+            password: hashedPassword,
+            status: 'active',
+            passwordUpdatedAt: now,
+            resetTokenUsedAt: now,
+            resetTokenHash: null,
+            activationTokenHash: null,
+          },
+        },
+        { new: true }
+      ).lean();
+
+      if (!consumedUser) {
+        const existing = await MasterUser.findOne({ resetTokenHash: tokenHash }).lean();
+        if (existing?.status === 'inactive') {
+          return res.status(403).json({ success: false, error: 'This account is deactivated.' });
+        }
+        if (existing?.resetTokenUsedAt) {
+          return res.status(410).json({ success: false, error: 'This password reset link has already been used.' });
+        }
+        if (existing && (!existing.resetTokenExpiresAt || new Date(existing.resetTokenExpiresAt) <= now)) {
+          return res.status(410).json({
+            success: false,
+            error: 'This password reset link has expired (15-minute validity). Please request a new reset link.',
+          });
+        }
+        return res.status(404).json({
+          success: false,
+          error: 'Invalid or already used password reset link.',
+        });
+      }
+
+      if (consumedUser.tenantId) {
+        const tenantDb = getTenantDb(consumedUser.tenantId);
+        await tenantDb.collection('users').updateOne(
+          { email: consumedUser.email, tenantId: consumedUser.tenantId },
+          {
+            $set: {
+              password: hashedPassword,
+              status: 'active',
+              passwordUpdatedAt: now,
+              resetTokenUsedAt: now,
+              resetTokenHash: null,
+              activationTokenHash: null,
+              updatedAt: now,
+            },
+          }
+        );
+      }
+
+      await logActivity(
+        req,
+        'PASSWORD_RESET_COMPLETED',
+        'Auth',
+        `User [${consumedUser.email}] (${consumedUser.role}) completed password reset via email link`,
+        {
+          userId: consumedUser._id,
+          userName: consumedUser.name,
+          userRole: consumedUser.role,
+          tenantId: consumedUser.tenantId,
+        }
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: 'Your password has been reset successfully. You can now sign in.',
+        account: {
+          email: consumedUser.email,
+          role: consumedUser.role,
+          shopName: consumedUser.shopName,
+          tenantId: consumedUser.tenantId,
+        },
+      });
+    } else {
+      const memUser = memoryUsers.find((u) => u.resetTokenHash === tokenHash);
+      if (!memUser) {
+        return res.status(404).json({
+          success: false,
+          error: 'Invalid or already used password reset link.',
+        });
+      }
+      if (memUser.status === 'inactive') {
+        return res.status(403).json({ success: false, error: 'This account is deactivated.' });
+      }
+      if (memUser.resetTokenUsedAt) {
+        return res.status(410).json({ success: false, error: 'This password reset link has already been used.' });
+      }
+      if (!memUser.resetTokenExpiresAt || new Date(memUser.resetTokenExpiresAt) <= now) {
+        return res.status(410).json({
+          success: false,
+          error: 'This password reset link has expired (15-minute validity). Please request a new reset link.',
+        });
+      }
+
+      memUser.password = hashedPassword;
+      memUser.status = 'active';
+      memUser.passwordUpdatedAt = now;
+      memUser.resetTokenUsedAt = now;
+      memUser.resetTokenHash = null;
+      memUser.activationTokenHash = null;
+
+      return res.status(200).json({
+        success: true,
+        message: 'Your password has been reset successfully. You can now sign in.',
+        account: {
+          email: memUser.email,
+          role: memUser.role,
+          shopName: memUser.shopName,
+          tenantId: memUser.tenantId,
+        },
+      });
+    }
   } catch (error) {
     next(error);
   }

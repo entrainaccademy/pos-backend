@@ -205,7 +205,7 @@ function buildSanitizedItems(rawItems) {
   return { items: sanitized, subtotal: calculatedSubtotal };
 }
 
-router.post('/', async (req, res, next) => {
+router.post('/', authenticateUser, async (req, res, next) => {
   try {
     const {
       serviceType,
@@ -224,6 +224,19 @@ router.post('/', async (req, res, next) => {
       kitchenNotes,
       idempotencyKey,
     } = req.body;
+
+    const callerRole = String(req.user?.role || '').toLowerCase();
+    const isWaiterKOT =
+      callerRole === 'waiter' &&
+      serviceType === 'Dine in' &&
+      paymentMethod === 'Pending';
+
+    if (callerRole !== 'cashier' && !isWaiterKOT) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. Only Cashier accounts are allowed to create Counter POS orders.',
+      });
+    }
 
     // 1. Validate serviceType
     if (!serviceType || !['Takeaway', 'Dine in'].includes(serviceType)) {
@@ -300,9 +313,9 @@ router.post('/', async (req, res, next) => {
       });
     }
 
-    // 4. Derive tenant scope & load store settings for billing details and tax rules
-    const authUser = decodeAuthToken(req);
-    const orderTenantId = authUser?.tenantId || req.body.tenantId || 'shop_laban_01';
+    // 4. Derive tenant scope strictly from authenticated user & load store settings
+    const authUser = req.user;
+    const orderTenantId = authUser?.tenantId || 'shop_laban_01';
 
     const settings = await getEffectiveSettings(orderTenantId);
     const isTableOrderingEnabled = Boolean(settings.enableTableBasedOrdering);
@@ -735,16 +748,34 @@ router.post('/', async (req, res, next) => {
 });
 
 // GET /api/orders - List all recent orders with optional filters (date, status, serviceType, search, limit)
-router.get('/', async (req, res, next) => {
+router.get('/', authenticateUser, async (req, res, next) => {
   try {
+    const callerRole = String(req.user?.role || '').toLowerCase();
+    const allowedOrderReadRoles = [
+      'cashier',
+      'waiter',
+      'kitchen',
+      'accountant',
+      'manager',
+      'admin',
+      'shopadmin',
+      'superadmin',
+    ];
+    if (!allowedOrderReadRoles.includes(callerRole)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. You do not have permission to view orders.',
+      });
+    }
+
     const { date, startDate, endDate, status, serviceType, search } = req.query;
     const limit = Math.min(Number(req.query.limit) || 100, 500);
 
-    const authUser = decodeAuthToken(req);
+    const authUser = req.user;
     const queryTenantId =
-      authUser?.role === 'superadmin'
-        ? (req.query.shopId || req.headers['x-tenant-id'] || 'shop_laban_01')
-        : (authUser?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01');
+      callerRole === 'superadmin'
+        ? (req.query.shopId || authUser?.tenantId || 'shop_laban_01')
+        : (authUser?.tenantId || 'shop_laban_01');
 
     if (mongoose.connection.readyState === 1) {
       return await tenantStorage.run({ tenantId: queryTenantId }, async () => {
@@ -849,14 +880,32 @@ router.get('/', async (req, res, next) => {
 
 // GET /api/orders/:orderNumber - Fetch order by unique order number
 // Support GET /api/orders/:orderNumber
-router.get('/:orderNumber', async (req, res, next) => {
+router.get('/:orderNumber', authenticateUser, async (req, res, next) => {
   try {
+    const callerRole = String(req.user?.role || '').toLowerCase();
+    const allowedOrderReadRoles = [
+      'cashier',
+      'waiter',
+      'kitchen',
+      'accountant',
+      'manager',
+      'admin',
+      'shopadmin',
+      'superadmin',
+    ];
+    if (!allowedOrderReadRoles.includes(callerRole)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. You do not have permission to view orders.',
+      });
+    }
+
     const orderNum = req.params.orderNumber.trim().toUpperCase();
-    const authUser = decodeAuthToken(req);
+    const authUser = req.user;
     const queryTenantId =
-      authUser?.role === 'superadmin'
-        ? (req.query.shopId || req.headers['x-tenant-id'] || 'shop_laban_01')
-        : (authUser?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01');
+      callerRole === 'superadmin'
+        ? (req.query.shopId || authUser?.tenantId || 'shop_laban_01')
+        : (authUser?.tenantId || 'shop_laban_01');
     const tenantFilter = queryTenantId ? { tenantId: queryTenantId } : {};
 
     if (mongoose.connection.readyState === 1) {
@@ -1138,6 +1187,13 @@ router.post('/:id/refund', authenticateUser, async (req, res, next) => {
 // POST /api/orders/:id/add-items - Append additional food items to an occupied table order & issue a new KOT
 router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
   try {
+    const callerRole = String(req.user?.role || '').toLowerCase();
+    if (!['cashier', 'waiter'].includes(callerRole)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. Only Cashier or Waiter floor accounts can add items to active table orders.',
+      });
+    }
     const { id } = req.params;
     const { items, cartItems, kitchenNotes = '' } = req.body || {};
     const rawItems = Array.isArray(items) ? items : Array.isArray(cartItems) ? cartItems : [];
@@ -1270,6 +1326,13 @@ router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
 // PATCH /api/orders/:id/status - Update kitchen/service lifecycle status
 router.patch('/:id/status', authenticateUser, async (req, res, next) => {
   try {
+    const callerRole = String(req.user?.role || '').toLowerCase();
+    if (!['cashier', 'kitchen', 'waiter', 'manager', 'admin', 'shopadmin'].includes(callerRole)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. You do not have permission to update order status.',
+      });
+    }
     const { id } = req.params;
     const { orderStatus } = req.body || {};
     const validStatuses = ['PENDING', 'CONFIRMED', 'PREPARING', 'READY', 'SERVED', 'BILLED', 'COMPLETED'];
@@ -1334,6 +1397,13 @@ router.patch('/:id/status', authenticateUser, async (req, res, next) => {
 // POST /api/orders/merge - Consolidate multiple unpaid Dine In orders into one billing order
 router.post('/merge', authenticateUser, async (req, res, next) => {
   try {
+    const callerRole = String(req.user?.role || '').toLowerCase();
+    if (callerRole !== 'cashier') {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. Only Cashier accounts can merge Counter POS table orders.',
+      });
+    }
     const { targetOrderId, sourceOrderIds = [] } = req.body || {};
     if (!targetOrderId || !Array.isArray(sourceOrderIds) || sourceOrderIds.length === 0) {
       return res.status(400).json({
@@ -1493,6 +1563,13 @@ router.post('/merge', authenticateUser, async (req, res, next) => {
 // POST /api/orders/:id/settle - Generate final customer bill & free occupied table
 router.post('/:id/settle', authenticateUser, async (req, res, next) => {
   try {
+    const callerRole = String(req.user?.role || '').toLowerCase();
+    if (callerRole !== 'cashier') {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. Only Cashier accounts can settle Counter POS bills.',
+      });
+    }
     const { id } = req.params;
     const {
       paymentMethod,

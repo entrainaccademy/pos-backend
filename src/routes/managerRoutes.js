@@ -10,7 +10,7 @@ import Shift from '../models/Shift.js';
 import Purchase from '../models/Purchase.js';
 import Wastage from '../models/Wastage.js';
 import { Supplier, PurchaseReturn, StockTransfer } from '../models/InventoryMasterData.js';
-import { verifyManager, checkPermission } from '../middleware/authMiddleware.js';
+import { verifyManager, verifyRoles, checkPermission } from '../middleware/authMiddleware.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
 import { logActivity } from '../models/ActivityLog.js';
 import { memoryOrders } from './orderRoutes.js';
@@ -61,7 +61,7 @@ export const seedManagerDataIfEmpty = async () => {};
 // =========================================================================
 // 1. MANAGER DASHBOARD STATS (KPI CARDS & CHARTS)
 // =========================================================================
-router.get('/stats', verifyManager, async (req, res, next) => {
+router.get('/stats', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin', 'accountant']), async (req, res, next) => {
   try {
     const todayKey = getKolkataDateKey();
     const now = new Date();
@@ -410,7 +410,7 @@ router.get('/stats', verifyManager, async (req, res, next) => {
 // =========================================================================
 // 2. COMPLETE SALES & OPERATIONS REPORTS (15 REPORTS!)
 // =========================================================================
-router.get('/reports', verifyManager, async (req, res, next) => {
+router.get('/reports', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin', 'accountant']), async (req, res, next) => {
   try {
     const { type = 'daily_sales', startDate, endDate, cashier, paymentMethod } = req.query;
 
@@ -619,7 +619,7 @@ router.get('/reports', verifyManager, async (req, res, next) => {
 // =========================================================================
 // 3. STAFF MANAGEMENT ENDPOINTS (CRUD)
 // =========================================================================
-router.get('/staff', verifyManager, async (req, res, next) => {
+router.get('/staff', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), async (req, res, next) => {
   try {
     const userTenant = req.user?.role === 'superadmin' ? (req.query.shopId || null) : (req.user?.tenantId || 'shop_laban_01');
     const tenantFilter = userTenant ? { tenantId: userTenant } : {};
@@ -665,7 +665,7 @@ router.get('/staff', verifyManager, async (req, res, next) => {
   }
 });
 
-router.post('/staff', verifyManager, async (req, res, next) => {
+router.post('/staff', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), async (req, res, next) => {
   try {
     const { name, phone, email, role, salary, assignedShift, branch } = req.body;
     if (!name || !role) {
@@ -706,7 +706,7 @@ router.post('/staff', verifyManager, async (req, res, next) => {
   }
 });
 
-router.put('/staff/:id', verifyManager, async (req, res, next) => {
+router.put('/staff/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), async (req, res, next) => {
   try {
     const { id } = req.params;
     const updates = req.body;
@@ -734,7 +734,7 @@ router.put('/staff/:id', verifyManager, async (req, res, next) => {
   }
 });
 
-router.delete('/staff/:id', verifyManager, async (req, res, next) => {
+router.delete('/staff/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), async (req, res, next) => {
   try {
     const { id } = req.params;
     const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId || 'shop_laban_01');
@@ -884,11 +884,17 @@ router.post('/attendance/clock-out', verifyManager, async (req, res, next) => {
 // =========================================================================
 router.get('/expenses', verifyManager, async (req, res, next) => {
   try {
+    const isSuperAdmin = req.user?.role === 'superadmin';
+    const effectiveTenant = isSuperAdmin ? (req.query.shopId || null) : (req.user?.tenantId || req.tenantId || null);
+    const tenantFilter = (effectiveTenant && effectiveTenant !== 'all') ? { tenantId: effectiveTenant } : {};
+
     let list = [];
     if (mongoose.connection.readyState === 1) {
-      list = await Expense.find().sort({ date: -1 });
+      list = await Expense.find(tenantFilter).sort({ date: -1 });
     } else {
-      list = [...memoryExpenses];
+      list = (memoryExpenses || []).filter(
+        (e) => !effectiveTenant || effectiveTenant === 'all' || String(e.tenantId) === String(effectiveTenant)
+      );
     }
     res.status(200).json({ success: true, data: list });
   } catch (error) {
@@ -903,7 +909,10 @@ router.post('/expenses', verifyManager, checkPermission('canManageExpenses'), as
       return res.status(400).json({ success: false, error: 'Expense title and amount are required' });
     }
 
+    const effectiveTenant = req.user?.tenantId || req.tenantId || 'shop_laban_01';
+
     const newExpense = {
+      tenantId: effectiveTenant,
       title: title.trim(),
       category: category || 'Other Expenses',
       amount: Number(amount),
@@ -932,10 +941,16 @@ router.post('/expenses', verifyManager, checkPermission('canManageExpenses'), as
 router.delete('/expenses/:id', verifyManager, checkPermission('canManageExpenses'), async (req, res, next) => {
   try {
     const { id } = req.params;
+    const isSuperAdmin = req.user?.role === 'superadmin';
+    const effectiveTenant = isSuperAdmin ? null : (req.user?.tenantId || req.tenantId || null);
+
     if (mongoose.connection.readyState === 1) {
-      await Expense.findByIdAndDelete(id);
+      const deleteQuery = effectiveTenant ? { _id: id, tenantId: effectiveTenant } : { _id: id };
+      await Expense.findOneAndDelete(deleteQuery);
     } else {
-      memoryExpenses = memoryExpenses.filter((e) => e._id !== id);
+      memoryExpenses = memoryExpenses.filter(
+        (e) => !(e._id === id && (!effectiveTenant || String(e.tenantId) === String(effectiveTenant)))
+      );
     }
     res.status(200).json({ success: true, message: 'Expense deleted' });
   } catch (error) {
