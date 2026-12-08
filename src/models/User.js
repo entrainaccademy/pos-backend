@@ -111,6 +111,36 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    welcomeEmailStatus: {
+      type: String,
+      enum: ['none', 'pending', 'sent', 'failed'],
+      default: 'none',
+    },
+    welcomeEmailSentAt: {
+      type: Date,
+      default: null,
+    },
+    activationEmailStatus: {
+      type: String,
+      enum: ['none', 'pending', 'sent', 'failed'],
+      default: 'none',
+    },
+    activationEmailSentAt: {
+      type: Date,
+      default: null,
+    },
+    lastEmailError: {
+      type: String,
+      default: '',
+    },
+    emailAttempts: {
+      type: Number,
+      default: 0,
+    },
+    lastOnboardingEmailSentAt: {
+      type: Date,
+      default: null,
+    },
     salary: {
       type: Number,
       default: 0,

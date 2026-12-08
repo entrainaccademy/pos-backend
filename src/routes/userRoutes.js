@@ -1,18 +1,27 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import User, { MasterUser, memoryUsers } from '../models/User.js';
 import Admin from '../models/Admin.js';
-import Shop from '../models/Shop.js';
+import Shop, { memoryShops } from '../models/Shop.js';
 import ActivityLog, { memoryActivityLogs, logActivity } from '../models/ActivityLog.js';
 import { requirePermission, verifyAdmin, authenticateUser } from '../middleware/authMiddleware.js';
 import { PERMISSIONS, ROLE_DEFAULT_PERMISSIONS, resolveUserPermissions } from '../config/permissions.js';
 import { getTenantDb, getTenantDbName } from '../config/tenantDbManager.js';
 import { parseClientSession } from './authRoutes.js';
+import {
+  generateActivationToken,
+  sendUserWelcomeEmail,
+  sendUserActivationEmail,
+  sendPasswordChangedNoticeEmail,
+} from '../services/emailService.js';
 
 const router = express.Router();
 
 export { memoryUsers };
+
+const EMAIL_RESEND_COOLDOWN_MS = 15 * 1000;
 
 // Helper to safely lookup a user across Mongo and memory store
 async function findTargetUser(id) {
@@ -31,10 +40,44 @@ async function findTargetUser(id) {
   return user;
 }
 
+// Helper to resolve shop display name for emails
+async function resolveUserShopName(tenantId, fallbackName = 'NexPOS') {
+  if (!tenantId) return fallbackName || 'NexPOS';
+  try {
+    if (mongoose.connection.readyState === 1) {
+      const shop = await Shop.findOne({ shopId: tenantId }).select('name').lean();
+      if (shop?.name) return shop.name;
+    } else {
+      const shop = memoryShops.find((s) => s.shopId === tenantId);
+      if (shop?.name) return shop.name;
+    }
+  } catch {}
+  return fallbackName || 'NexPOS';
+}
+
+// Shared authorization check for modifying a target user account
+function validateTargetAccess(reqUser, targetUser) {
+  if (reqUser.role !== 'superadmin' && targetUser.tenantId && targetUser.tenantId !== reqUser.tenantId) {
+    return { status: 403, error: 'Forbidden. Cross-tenant access denied.' };
+  }
+  if (targetUser.role === 'superadmin' && reqUser.role !== 'superadmin') {
+    return { status: 403, error: 'Forbidden. Only Super Admins can modify Super Admin accounts.' };
+  }
+  if (
+    (targetUser.role === 'admin' && reqUser.role !== 'admin' && reqUser.role !== 'shopadmin' && reqUser.role !== 'superadmin') ||
+    (targetUser.role === 'shopadmin' && !['admin', 'shopadmin', 'superadmin'].includes(reqUser.role))
+  ) {
+    return { status: 403, error: 'Forbidden. Only Admins can modify Admin accounts.' };
+  }
+  return null;
+}
+
 // Helper to sanitize user object before sending in HTTP response
 function sanitizeUser(u) {
   const obj = typeof u.toObject === 'function' ? u.toObject() : { ...u };
   delete obj.password;
+  delete obj.activationTokenHash;
+  delete obj.resetTokenHash;
   obj.effectivePermissions = resolveUserPermissions(obj);
   return obj;
 }
@@ -554,14 +597,14 @@ router.get('/', requirePermission(PERMISSIONS.USERS_VIEW), async (req, res, next
 });
 
 // ==========================================
-// 2. POST /api/users - Create new user account
+// 2. POST /api/users - Create new user account (Option A: Initial Password + Welcome Email, Option B: Self-Activation Email)
 // ==========================================
 router.post('/', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, next) => {
   try {
     const {
       name,
       email,
-      password,
+      password = '',
       role = 'cashier',
       phone = '',
       jobRole = '',
@@ -570,27 +613,36 @@ router.post('/', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, n
       permissions = {},
     } = req.body;
 
-    if (!name || !email || !password) {
+    if (!name || !String(name).trim() || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
       return res.status(400).json({
         success: false,
-        error: 'Name, email, and password are required.',
+        error: 'Valid name and email address are required.',
       });
     }
 
-    if (password.length < 6) {
+    const trimmedPassword = typeof password === 'string' ? password.trim() : '';
+    const hasInitialPassword = trimmedPassword.length > 0;
+
+    if (hasInitialPassword && trimmedPassword.length < 6) {
       return res.status(400).json({
         success: false,
         error: 'Password must be at least 6 characters long.',
       });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const cleanName = String(name).trim();
 
     // Hierarchy safeguard: Managers cannot create Admin accounts
-    if (req.user.role !== 'admin' && req.user.role !== 'shopadmin' && req.user.role !== 'superadmin' && (role === 'admin' || role === 'shopadmin')) {
+    if (
+      req.user.role !== 'admin' &&
+      req.user.role !== 'shopadmin' &&
+      req.user.role !== 'superadmin' &&
+      (role === 'admin' || role === 'shopadmin')
+    ) {
       return res.status(403).json({
         success: false,
-        error: 'Forbidden. Only Super Admins can create Admin accounts.',
+        error: 'Forbidden. Only Admins can create Admin accounts.',
       });
     }
 
@@ -603,44 +655,95 @@ router.post('/', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, n
     }
 
     // Hierarchy safeguard: Managers cannot grant permissions they do not possess
-    if (req.user.role !== 'admin' && req.user.role !== 'shopadmin' && req.user.role !== 'superadmin' && permissions.canEditSettings) {
-      permissions.canEditSettings = false;
+    const safePermissions = permissions && typeof permissions === 'object' ? { ...permissions } : {};
+    if (req.user.role !== 'admin' && req.user.role !== 'shopadmin' && req.user.role !== 'superadmin' && safePermissions.canEditSettings) {
+      safePermissions.canEditSettings = false;
     }
 
-    const userTenant = req.user?.role === 'superadmin' ? (req.body.tenantId || 'shop_laban_01') : (req.user?.tenantId || 'shop_laban_01');
-    const userShopName = req.user?.shopName || 'NexPOS';
+    const userTenant =
+      req.user?.role === 'superadmin'
+        ? req.body.tenantId || 'shop_laban_01'
+        : req.user?.tenantId || 'shop_laban_01';
+    const userShopName = await resolveUserShopName(userTenant, req.user?.shopName || 'NexPOS');
 
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const defaultJobRole =
+      role === 'admin' || role === 'shopadmin'
+        ? 'Administrator'
+        : role === 'manager'
+        ? 'Store Manager'
+        : role === 'storekeeper'
+        ? 'Store Keeper'
+        : role === 'waiter'
+        ? 'Waiter'
+        : role === 'kitchen'
+        ? 'Kitchen Staff'
+        : role === 'accountant'
+        ? 'Accountant'
+        : role === 'inventory'
+        ? 'Inventory Keeper'
+        : 'Cashier';
+
+    const plainToHash = hasInitialPassword ? trimmedPassword : crypto.randomBytes(24).toString('hex');
+    const hashedPassword = await bcrypt.hash(plainToHash, 10);
+    const initialStatus = hasInitialPassword ? 'active' : 'pending_activation';
+
+    let activationRawToken = null;
+    let activationTokenHash = null;
+    let activationTokenExpiresAt = null;
+    if (!hasInitialPassword) {
+      const generated = generateActivationToken();
+      activationRawToken = generated.rawToken;
+      activationTokenHash = generated.tokenHash;
+      activationTokenExpiresAt = generated.expiresAt;
+    }
+
+    let createdUser = null;
 
     if (mongoose.connection.readyState === 1) {
-      const existingUser = await User.findOne({ email: normalizedEmail });
-      if (existingUser) {
+      const [existingTenantUser, existingMasterUser] = await Promise.all([
+        User.findOne({ email: normalizedEmail }),
+        MasterUser.findOne({ email: normalizedEmail }),
+      ]);
+      if (existingTenantUser || existingMasterUser) {
         return res.status(400).json({
           success: false,
           error: `An account with email ${normalizedEmail} already exists.`,
         });
       }
 
-      const newUser = await User.create({
-        name: name.trim(),
+      createdUser = await User.create({
+        name: cleanName,
         email: normalizedEmail,
         password: hashedPassword,
         role,
         tenantId: userTenant,
+        databaseName: getTenantDbName(userTenant),
         shopName: userShopName,
-        phone: phone.trim(),
-        jobRole: jobRole.trim() || (role === 'admin' || role === 'shopadmin' ? 'Administrator' : role === 'manager' ? 'Store Manager' : role === 'storekeeper' ? 'Store Keeper' : 'Cashier'),
-        branch: branch.trim(),
+        phone: String(phone || '').trim(),
+        jobRole: String(jobRole || '').trim() || defaultJobRole,
+        branch: String(branch || 'Main Branch').trim(),
         salary: Number(salary) || 0,
-        status: 'active',
-        permissions,
+        status: initialStatus,
+        activationTokenHash,
+        activationTokenExpiresAt,
+        activationTokenUsedAt: null,
+        welcomeEmailStatus: hasInitialPassword ? 'pending' : 'none',
+        activationEmailStatus: hasInitialPassword ? 'none' : 'pending',
+        emailAttempts: 0,
+        permissions: safePermissions,
       });
 
-      await logActivity(req, 'USER_CREATED', 'User', `Created ${role} account: ${newUser.name} (${newUser.email})`, {
-        targetId: newUser._id,
-        targetName: newUser.name,
-        metadata: { role, email: newUser.email, branch, tenantId: userTenant },
-      });
+      await logActivity(
+        req,
+        'USER_CREATED',
+        'User',
+        `Created ${role} account (${initialStatus}): ${createdUser.name} (${createdUser.email})`,
+        {
+          targetId: createdUser._id,
+          targetName: createdUser.name,
+          metadata: { role, email: createdUser.email, branch, tenantId: userTenant, status: initialStatus },
+        }
+      );
 
       // Centralized multi-tenant login discovery: Sync into platform_master MasterUser
       try {
@@ -648,16 +751,19 @@ router.post('/', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, n
           { email: normalizedEmail },
           {
             $set: {
-              name: newUser.name,
+              name: createdUser.name,
               email: normalizedEmail,
               password: hashedPassword,
-              role: newUser.role,
+              role: createdUser.role,
               tenantId: userTenant,
               databaseName: getTenantDbName(userTenant),
               shopName: userShopName,
-              branch: newUser.branch,
-              status: newUser.status || 'active',
-              permissions: newUser.permissions || [],
+              branch: createdUser.branch,
+              status: initialStatus,
+              activationTokenHash,
+              activationTokenExpiresAt,
+              activationTokenUsedAt: null,
+              permissions: createdUser.permissions || {},
             },
           },
           { upsert: true }
@@ -665,53 +771,157 @@ router.post('/', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, n
       } catch (masterErr) {
         console.warn('[USER] Could not sync user to MasterUser:', masterErr.message);
       }
+    } else {
+      const exists = memoryUsers.some((u) => u.email === normalizedEmail);
+      if (exists) {
+        return res.status(400).json({
+          success: false,
+          error: `An account with email ${normalizedEmail} already exists.`,
+        });
+      }
 
-      return res.status(201).json({
-        success: true,
-        message: `Account for ${newUser.name} created successfully.`,
-        data: sanitizeUser(newUser),
-      });
+      createdUser = {
+        _id: `usr_${Date.now()}`,
+        name: cleanName,
+        email: normalizedEmail,
+        password: hashedPassword,
+        role,
+        tenantId: userTenant,
+        databaseName: getTenantDbName(userTenant),
+        shopName: userShopName,
+        phone: String(phone || '').trim(),
+        jobRole: String(jobRole || '').trim() || defaultJobRole,
+        branch: String(branch || 'Main Branch').trim(),
+        salary: Number(salary) || 0,
+        status: initialStatus,
+        activationTokenHash,
+        activationTokenExpiresAt,
+        activationTokenUsedAt: null,
+        welcomeEmailStatus: hasInitialPassword ? 'pending' : 'none',
+        welcomeEmailSentAt: null,
+        activationEmailStatus: hasInitialPassword ? 'none' : 'pending',
+        activationEmailSentAt: null,
+        lastEmailError: '',
+        emailAttempts: 0,
+        lastOnboardingEmailSentAt: null,
+        permissions: safePermissions,
+        createdAt: new Date(),
+        lastLogin: null,
+        loginHistory: [],
+      };
+      memoryUsers.unshift(createdUser);
+
+      await logActivity(
+        req,
+        'USER_CREATED',
+        'User',
+        `Created ${role} account (${initialStatus}): ${createdUser.name} (${createdUser.email})`,
+        {
+          targetId: createdUser._id,
+          targetName: createdUser.name,
+          metadata: { role, email: createdUser.email, status: initialStatus },
+        }
+      );
     }
 
-    // In-memory fallback
-    const exists = memoryUsers.some((u) => u.email === normalizedEmail);
-    if (exists) {
-      return res.status(400).json({
-        success: false,
-        error: `An account with email ${normalizedEmail} already exists.`,
-      });
+    // Send Welcome (Option A) or Activation (Option B) Email automatically AFTER persistence
+    const emailType = hasInitialPassword ? 'welcome' : 'activation';
+    let emailDelivery = { status: 'failed', type: emailType, error: 'Unknown email error' };
+
+    try {
+      const delivery = hasInitialPassword
+        ? await sendUserWelcomeEmail({
+            user: createdUser,
+            shopName: userShopName,
+            idempotencyKey: `user-welcome-${createdUser._id}-1`,
+          })
+        : await sendUserActivationEmail({
+            user: createdUser,
+            shopName: userShopName,
+            activationToken: activationRawToken,
+            idempotencyKey: `user-activate-${createdUser._id}-1`,
+          });
+
+      const now = delivery.sentAt || new Date();
+      createdUser.emailAttempts = 1;
+      createdUser.lastOnboardingEmailSentAt = new Date();
+
+      if (delivery.success) {
+        if (hasInitialPassword) {
+          createdUser.welcomeEmailStatus = 'sent';
+          createdUser.welcomeEmailSentAt = now;
+        } else {
+          createdUser.activationEmailStatus = 'sent';
+          createdUser.activationEmailSentAt = now;
+        }
+        createdUser.lastEmailError = '';
+        emailDelivery = {
+          status: 'sent',
+          type: emailType,
+          sentAt: now,
+          messageId: delivery.messageId || '',
+        };
+        await logActivity(
+          req,
+          hasInitialPassword ? 'USER_WELCOME_EMAIL_SENT' : 'USER_ACTIVATION_EMAIL_SENT',
+          'User',
+          `${hasInitialPassword ? 'Welcome' : 'Activation'} email sent to ${createdUser.email}`,
+          { targetId: createdUser._id, targetName: createdUser.name }
+        );
+      } else {
+        if (hasInitialPassword) {
+          createdUser.welcomeEmailStatus = 'failed';
+        } else {
+          createdUser.activationEmailStatus = 'failed';
+        }
+        createdUser.lastEmailError = delivery.error || 'Email delivery failed.';
+        emailDelivery = {
+          status: 'failed',
+          type: emailType,
+          error: createdUser.lastEmailError,
+        };
+        await logActivity(
+          req,
+          hasInitialPassword ? 'USER_WELCOME_EMAIL_FAILED' : 'USER_ACTIVATION_EMAIL_FAILED',
+          'User',
+          `${hasInitialPassword ? 'Welcome' : 'Activation'} email failed for ${createdUser.email}: ${createdUser.lastEmailError}`,
+          { targetId: createdUser._id, targetName: createdUser.name, outcome: 'FAILED' }
+        );
+      }
+
+      if (mongoose.connection.readyState === 1) {
+        await createdUser.save();
+        await MasterUser.updateOne(
+          { email: normalizedEmail },
+          {
+            $set: {
+              welcomeEmailStatus: createdUser.welcomeEmailStatus,
+              welcomeEmailSentAt: createdUser.welcomeEmailSentAt,
+              activationEmailStatus: createdUser.activationEmailStatus,
+              activationEmailSentAt: createdUser.activationEmailSentAt,
+              lastEmailError: createdUser.lastEmailError,
+              emailAttempts: createdUser.emailAttempts,
+              lastOnboardingEmailSentAt: createdUser.lastOnboardingEmailSentAt,
+            },
+          }
+        ).catch(() => {});
+      }
+    } catch (mailErr) {
+      console.warn('[USER_EMAIL] Post-create email tracking error:', mailErr.message);
     }
 
-    const newMemUser = {
-      _id: `usr_${Date.now()}`,
-      name: name.trim(),
-      email: normalizedEmail,
-      password: hashedPassword,
-      role,
-      tenantId: userTenant,
-      shopName: userShopName,
-      phone: phone.trim(),
-      jobRole: jobRole.trim() || (role === 'storekeeper' ? 'Store Keeper' : 'Staff'),
-      branch: branch.trim(),
-      salary: Number(salary) || 0,
-      status: 'active',
-      permissions,
-      createdAt: new Date(),
-      lastLogin: null,
-      loginHistory: [],
-    };
-    memoryUsers.unshift(newMemUser);
-
-    await logActivity(req, 'USER_CREATED', 'User', `Created ${role} account: ${newMemUser.name} (${newMemUser.email})`, {
-      targetId: newMemUser._id,
-      targetName: newMemUser.name,
-      metadata: { role, email: newMemUser.email },
-    });
+    const successMsg =
+      emailDelivery.status === 'sent'
+        ? hasInitialPassword
+          ? `Account for ${createdUser.name} created and Welcome Email sent to ${createdUser.email}.`
+          : `Account for ${createdUser.name} created (Pending Activation) and activation link emailed to ${createdUser.email}.`
+        : `Account for ${createdUser.name} was created, but sending the ${emailType} email failed (${emailDelivery.error}). You can resend it from User Management.`;
 
     return res.status(201).json({
       success: true,
-      message: `Account for ${newMemUser.name} created successfully.`,
-      data: sanitizeUser(newMemUser),
+      message: successMsg,
+      emailDelivery,
+      data: sanitizeUser(createdUser),
     });
   } catch (error) {
     next(error);
@@ -821,7 +1031,6 @@ router.put('/:id', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res,
           { email: targetUser.email },
           {
             $set: {
-              password: hashedPassword,
               name: targetUser.name,
               role: targetUser.role,
               phone: targetUser.phone,
@@ -929,7 +1138,6 @@ router.patch('/:id/status', requirePermission(PERMISSIONS.USERS_MANAGE), async (
           { email: targetUser.email },
           {
             $set: {
-              password: hashedPassword,
               name: targetUser.name,
               role: targetUser.role,
               phone: targetUser.phone,
@@ -970,48 +1178,36 @@ router.patch('/:id/status', requirePermission(PERMISSIONS.USERS_MANAGE), async (
 router.post('/:id/reset-password', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { newPassword } = req.body;
+    const { newPassword, confirmPassword, notifyUser = false } = req.body || {};
 
-    if (!newPassword || newPassword.length < 6) {
+    if (!newPassword || String(newPassword).length < 6) {
       return res.status(400).json({
         success: false,
         error: 'New password must be at least 6 characters long.',
       });
     }
 
-    let targetUser = await findTargetUser(id);
+    if (confirmPassword !== undefined && String(newPassword) !== String(confirmPassword)) {
+      return res.status(400).json({
+        success: false,
+        error: 'New password and confirm password do not match.',
+      });
+    }
 
+    const targetUser = await findTargetUser(id);
     if (!targetUser) {
       return res.status(404).json({ success: false, error: 'User not found.' });
     }
 
-    // Cross-tenant security safeguard
-    if (req.user.role !== 'superadmin' && targetUser.tenantId && targetUser.tenantId !== req.user.tenantId) {
-      return res.status(403).json({
-        success: false,
-        error: 'Forbidden. Cross-tenant access denied.',
-      });
+    const accessErr = validateTargetAccess(req.user, targetUser);
+    if (accessErr) {
+      return res.status(accessErr.status).json({ success: false, error: accessErr.error });
     }
 
-    // Non-admins cannot reset an Admin / Shop Admin / Super Admin's password
-    if (targetUser.role === 'superadmin' && req.user.role !== 'superadmin') {
-      return res.status(403).json({
-        success: false,
-        error: 'Forbidden. Only Super Admins can reset a Super Admin account password.',
-      });
-    }
-    if (
-      (targetUser.role === 'admin' && req.user.role !== 'admin' && req.user.role !== 'superadmin') ||
-      (targetUser.role === 'shopadmin' && !['admin', 'shopadmin', 'superadmin'].includes(req.user.role))
-    ) {
-      return res.status(403).json({
-        success: false,
-        error: 'Forbidden. Only Admins can reset an Admin account password.',
-      });
-    }
-
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    const hashedPassword = await bcrypt.hash(String(newPassword), 10);
+    const now = new Date();
     targetUser.password = hashedPassword;
+    targetUser.passwordUpdatedAt = now;
 
     if (mongoose.connection.readyState === 1) {
       await targetUser.save();
@@ -1021,6 +1217,7 @@ router.post('/:id/reset-password', requirePermission(PERMISSIONS.USERS_MANAGE), 
           {
             $set: {
               password: hashedPassword,
+              passwordUpdatedAt: now,
               name: targetUser.name,
               role: targetUser.role,
               phone: targetUser.phone,
@@ -1046,9 +1243,236 @@ router.post('/:id/reset-password', requirePermission(PERMISSIONS.USERS_MANAGE), 
       }
     );
 
+    let emailNotification = null;
+    if (notifyUser) {
+      const shopName = await resolveUserShopName(targetUser.tenantId, targetUser.shopName || req.user?.shopName || 'NexPOS');
+      const delivery = await sendPasswordChangedNoticeEmail({
+        user: targetUser,
+        shopName,
+        idempotencyKey: `user-pw-changed-${targetUser._id}-${Date.now()}`,
+      });
+      emailNotification = delivery.success
+        ? { status: 'sent', sentAt: delivery.sentAt || new Date(), messageId: delivery.messageId || '' }
+        : { status: 'failed', error: delivery.error || 'Notification email failed.' };
+    }
+
     return res.status(200).json({
       success: true,
       message: `Password for ${targetUser.name} has been reset successfully.`,
+      emailNotification,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ==========================================
+// 5b. POST /api/users/:id/resend-welcome-email - Resend Welcome Email (Active Users)
+// ==========================================
+router.post('/:id/resend-welcome-email', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, next) => {
+  try {
+    const targetUser = await findTargetUser(req.params.id);
+    if (!targetUser) {
+      return res.status(404).json({ success: false, error: 'User not found.' });
+    }
+
+    const accessErr = validateTargetAccess(req.user, targetUser);
+    if (accessErr) {
+      return res.status(accessErr.status).json({ success: false, error: accessErr.error });
+    }
+
+    if (targetUser.status === 'pending_activation') {
+      return res.status(400).json({
+        success: false,
+        error: 'This user has not activated their account yet. Use Resend Activation Email instead.',
+      });
+    }
+    if (targetUser.status === 'inactive') {
+      return res.status(400).json({
+        success: false,
+        error: 'Cannot send welcome email to an inactive account. Activate the user first.',
+      });
+    }
+
+    if (
+      targetUser.lastOnboardingEmailSentAt &&
+      Date.now() - new Date(targetUser.lastOnboardingEmailSentAt).getTime() < EMAIL_RESEND_COOLDOWN_MS
+    ) {
+      return res.status(429).json({
+        success: false,
+        error: 'Welcome email was just sent. Please wait 15 seconds before resending.',
+      });
+    }
+
+    const shopName = await resolveUserShopName(targetUser.tenantId, targetUser.shopName || req.user?.shopName || 'NexPOS');
+    const attemptNumber = (targetUser.emailAttempts || 0) + 1;
+    const delivery = await sendUserWelcomeEmail({
+      user: targetUser,
+      shopName,
+      idempotencyKey: `user-welcome-${targetUser._id}-${attemptNumber}`,
+    });
+
+    targetUser.emailAttempts = attemptNumber;
+    targetUser.lastOnboardingEmailSentAt = new Date();
+
+    if (delivery.success) {
+      targetUser.welcomeEmailStatus = 'sent';
+      targetUser.welcomeEmailSentAt = delivery.sentAt || new Date();
+      targetUser.lastEmailError = '';
+      if (mongoose.connection.readyState === 1) {
+        await targetUser.save();
+        await MasterUser.updateOne(
+          { email: targetUser.email },
+          {
+            $set: {
+              welcomeEmailStatus: targetUser.welcomeEmailStatus,
+              welcomeEmailSentAt: targetUser.welcomeEmailSentAt,
+              lastEmailError: '',
+              emailAttempts: targetUser.emailAttempts,
+              lastOnboardingEmailSentAt: targetUser.lastOnboardingEmailSentAt,
+            },
+          }
+        ).catch(() => {});
+      }
+
+      await logActivity(req, 'USER_WELCOME_EMAIL_RESENT', 'User', `Resent welcome email to ${targetUser.email}`, {
+        targetId: targetUser._id,
+        targetName: targetUser.name,
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: `Welcome email sent to ${targetUser.email}.`,
+        emailDelivery: { status: 'sent', sentAt: targetUser.welcomeEmailSentAt, messageId: delivery.messageId || '' },
+        data: sanitizeUser(targetUser),
+      });
+    }
+
+    targetUser.welcomeEmailStatus = 'failed';
+    targetUser.lastEmailError = delivery.error || 'Email delivery failed.';
+    if (mongoose.connection.readyState === 1) {
+      await targetUser.save();
+    }
+
+    return res.status(502).json({
+      success: false,
+      error: `Email delivery failed: ${targetUser.lastEmailError}`,
+      emailDelivery: { status: 'failed', error: targetUser.lastEmailError },
+      data: sanitizeUser(targetUser),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ==========================================
+// 5c. POST /api/users/:id/resend-activation-email - Resend Activation Link (Pending Activation Users)
+// ==========================================
+router.post('/:id/resend-activation-email', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, next) => {
+  try {
+    const targetUser = await findTargetUser(req.params.id);
+    if (!targetUser) {
+      return res.status(404).json({ success: false, error: 'User not found.' });
+    }
+
+    const accessErr = validateTargetAccess(req.user, targetUser);
+    if (accessErr) {
+      return res.status(accessErr.status).json({ success: false, error: accessErr.error });
+    }
+
+    if (targetUser.status !== 'pending_activation') {
+      return res.status(400).json({
+        success: false,
+        error: 'Only accounts with Pending Activation status can receive an activation link.',
+      });
+    }
+
+    if (
+      targetUser.lastOnboardingEmailSentAt &&
+      Date.now() - new Date(targetUser.lastOnboardingEmailSentAt).getTime() < EMAIL_RESEND_COOLDOWN_MS
+    ) {
+      return res.status(429).json({
+        success: false,
+        error: 'Activation email was just sent. Please wait 15 seconds before resending.',
+      });
+    }
+
+    const { rawToken, tokenHash, expiresAt } = generateActivationToken();
+    targetUser.activationTokenHash = tokenHash;
+    targetUser.activationTokenExpiresAt = expiresAt;
+    targetUser.activationTokenUsedAt = null;
+
+    const shopName = await resolveUserShopName(targetUser.tenantId, targetUser.shopName || req.user?.shopName || 'NexPOS');
+    const attemptNumber = (targetUser.emailAttempts || 0) + 1;
+
+    if (mongoose.connection.readyState === 1) {
+      await targetUser.save();
+      await MasterUser.updateOne(
+        { email: targetUser.email },
+        {
+          $set: {
+            activationTokenHash: tokenHash,
+            activationTokenExpiresAt: expiresAt,
+            activationTokenUsedAt: null,
+          },
+        }
+      ).catch(() => {});
+    }
+
+    const delivery = await sendUserActivationEmail({
+      user: targetUser,
+      shopName,
+      activationToken: rawToken,
+      idempotencyKey: `user-activate-${targetUser._id}-${attemptNumber}`,
+    });
+
+    targetUser.emailAttempts = attemptNumber;
+    targetUser.lastOnboardingEmailSentAt = new Date();
+
+    if (delivery.success) {
+      targetUser.activationEmailStatus = 'sent';
+      targetUser.activationEmailSentAt = delivery.sentAt || new Date();
+      targetUser.lastEmailError = '';
+      if (mongoose.connection.readyState === 1) {
+        await targetUser.save();
+        await MasterUser.updateOne(
+          { email: targetUser.email },
+          {
+            $set: {
+              activationEmailStatus: targetUser.activationEmailStatus,
+              activationEmailSentAt: targetUser.activationEmailSentAt,
+              lastEmailError: '',
+              emailAttempts: targetUser.emailAttempts,
+              lastOnboardingEmailSentAt: targetUser.lastOnboardingEmailSentAt,
+            },
+          }
+        ).catch(() => {});
+      }
+
+      await logActivity(req, 'USER_ACTIVATION_EMAIL_RESENT', 'User', `Resent activation email to ${targetUser.email}`, {
+        targetId: targetUser._id,
+        targetName: targetUser.name,
+      });
+
+      return res.status(200).json({
+        success: true,
+        message: `New 15-minute activation link sent to ${targetUser.email}.`,
+        emailDelivery: { status: 'sent', sentAt: targetUser.activationEmailSentAt, messageId: delivery.messageId || '' },
+        data: sanitizeUser(targetUser),
+      });
+    }
+
+    targetUser.activationEmailStatus = 'failed';
+    targetUser.lastEmailError = delivery.error || 'Email delivery failed.';
+    if (mongoose.connection.readyState === 1) {
+      await targetUser.save();
+    }
+
+    return res.status(502).json({
+      success: false,
+      error: `Email delivery failed: ${targetUser.lastEmailError}`,
+      emailDelivery: { status: 'failed', error: targetUser.lastEmailError },
+      data: sanitizeUser(targetUser),
     });
   } catch (error) {
     next(error);

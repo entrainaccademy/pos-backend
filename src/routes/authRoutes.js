@@ -609,8 +609,8 @@ async function recordCashierCheckIn({ userRecord, tokenPayload, tenantId, sessio
   }
 });
 
-// POST /api/auth/change-password
-router.post('/change-password', verifyManager, async (req, res, next) => {
+// POST /api/auth/change-password - Available to all authenticated staff roles
+router.post('/change-password', authenticateUser, async (req, res, next) => {
   try {
     const { currentPassword, newPassword } = req.body;
 
@@ -621,49 +621,56 @@ router.post('/change-password', verifyManager, async (req, res, next) => {
       });
     }
 
-    if (newPassword.length < 6) {
+    if (String(newPassword).length < 6) {
       return res.status(400).json({
         success: false,
         error: 'New password must be at least 6 characters.',
       });
     }
 
-    const userId = req.user.id;
-    const userEmail = req.user.email;
+    const userEmail = req.user.email?.toLowerCase().trim();
     const tenantId = req.user.tenantId;
+    const now = new Date();
 
     let account = null;
     if (mongoose.connection.readyState === 1) {
       if (tenantId) {
         const tenantDb = getTenantDb(tenantId);
         account = await tenantDb.collection('users').findOne({ email: userEmail });
-      } else {
+      }
+      if (!account) {
         account = await MasterUser.findOne({ email: userEmail });
       }
     } else {
-      account = memoryUsers.find((u) => u.email === userEmail);
+      account = memoryUsers.find(
+        (u) => u.email === userEmail || (req.user.id && String(u._id) === String(req.user.id))
+      );
     }
 
     if (!account) {
       return res.status(404).json({ success: false, error: 'User account not found.' });
     }
 
-    const isMatch = await bcrypt.compare(currentPassword, account.password);
+    const isMatch = await bcrypt.compare(String(currentPassword), account.password);
     if (!isMatch) {
       return res.status(400).json({ success: false, error: 'Current password is incorrect.' });
     }
 
-    const newHash = await bcrypt.hash(newPassword, 10);
+    const newHash = await bcrypt.hash(String(newPassword), 10);
     if (mongoose.connection.readyState === 1) {
       if (tenantId) {
         const tenantDb = getTenantDb(tenantId);
-        await tenantDb.collection('users').updateOne({ email: userEmail }, { $set: { password: newHash } });
-        await MasterUser.updateOne({ email: userEmail }, { $set: { password: newHash } });
-      } else {
-        await MasterUser.updateOne({ email: userEmail }, { $set: { password: newHash } });
+        await tenantDb
+          .collection('users')
+          .updateOne({ email: userEmail }, { $set: { password: newHash, passwordUpdatedAt: now, updatedAt: now } });
       }
+      await MasterUser.updateOne(
+        { email: userEmail },
+        { $set: { password: newHash, passwordUpdatedAt: now } }
+      );
     } else {
       account.password = newHash;
+      account.passwordUpdatedAt = now;
     }
 
     res.status(200).json({
@@ -792,7 +799,7 @@ router.get('/activate-account/verify', async (req, res, next) => {
     if (!userDoc) {
       return res.status(404).json({
         success: false,
-        error: 'Invalid or already used activation link. Request a new registration email from Super Admin if needed.',
+        error: 'Invalid or already used activation link. Request a new activation email from your administrator if needed.',
       });
     }
 
@@ -806,7 +813,7 @@ router.get('/activate-account/verify', async (req, res, next) => {
     if (!userDoc.activationTokenExpiresAt || new Date(userDoc.activationTokenExpiresAt) <= new Date()) {
       return res.status(410).json({
         success: false,
-        error: 'This activation link has expired (15-minute limit). Please ask Super Admin to resend the registration email.',
+        error: 'This activation link has expired (15-minute limit). Please ask your administrator to resend the activation email.',
       });
     }
 
@@ -815,6 +822,7 @@ router.get('/activate-account/verify', async (req, res, next) => {
       account: {
         name: userDoc.name,
         email: userDoc.email,
+        role: userDoc.role || 'staff',
         shopName: userDoc.shopName || 'NexPOS Shop',
         tenantId: userDoc.tenantId || null,
         branch: userDoc.branch || 'Main Branch',
@@ -856,6 +864,7 @@ router.post('/activate-account', async (req, res, next) => {
         {
           $set: {
             password: hashedPassword,
+            passwordUpdatedAt: now,
             status: 'active',
             activatedAt: now,
             activationTokenUsedAt: now,
@@ -873,7 +882,7 @@ router.post('/activate-account', async (req, res, next) => {
         if (existing && (!existing.activationTokenExpiresAt || new Date(existing.activationTokenExpiresAt) <= now)) {
           return res.status(410).json({
             success: false,
-            error: 'This activation link has expired (15-minute limit). Please ask Super Admin to resend the registration email.',
+            error: 'This activation link has expired (15-minute limit). Please ask your administrator to resend the activation email.',
           });
         }
         return res.status(404).json({
@@ -889,6 +898,7 @@ router.post('/activate-account', async (req, res, next) => {
           {
             $set: {
               password: hashedPassword,
+              passwordUpdatedAt: now,
               status: 'active',
               activatedAt: now,
               activationTokenUsedAt: now,
@@ -898,17 +908,19 @@ router.post('/activate-account', async (req, res, next) => {
           }
         );
 
-        await Shop.updateOne(
-          { shopId: consumedUser.tenantId },
-          { $set: { activationCompletedAt: now } }
-        );
+        if (consumedUser.role === 'shopadmin') {
+          await Shop.updateOne(
+            { shopId: consumedUser.tenantId },
+            { $set: { activationCompletedAt: now } }
+          );
+        }
       }
 
       await logActivity(
         req,
         'ACCOUNT_ACTIVATED',
         'Auth',
-        `Shop Admin [${consumedUser.email}] activated account and set initial password`,
+        `User [${consumedUser.email}] (${consumedUser.role || 'staff'}) activated account and set initial password`,
         {
           userId: consumedUser._id,
           userName: consumedUser.name,
@@ -919,9 +931,10 @@ router.post('/activate-account', async (req, res, next) => {
 
       return res.status(200).json({
         success: true,
-        message: 'Password set and shop admin account activated successfully. You can now sign in.',
+        message: 'Password set and account activated successfully. You can now sign in.',
         account: {
           email: consumedUser.email,
+          role: consumedUser.role || 'staff',
           shopName: consumedUser.shopName,
           tenantId: consumedUser.tenantId,
         },
@@ -941,26 +954,28 @@ router.post('/activate-account', async (req, res, next) => {
       if (!memUser.activationTokenExpiresAt || new Date(memUser.activationTokenExpiresAt) <= now) {
         return res.status(410).json({
           success: false,
-          error: 'This activation link has expired (15-minute limit). Please ask Super Admin to resend the registration email.',
+          error: 'This activation link has expired (15-minute limit). Please ask your administrator to resend the activation email.',
         });
       }
 
       memUser.password = hashedPassword;
+      memUser.passwordUpdatedAt = now;
       memUser.status = 'active';
       memUser.activatedAt = now;
       memUser.activationTokenUsedAt = now;
       memUser.activationTokenHash = null;
 
-      if (memUser.tenantId) {
+      if (memUser.tenantId && memUser.role === 'shopadmin') {
         const memShop = memoryShops.find((s) => s.shopId === memUser.tenantId);
         if (memShop) memShop.activationCompletedAt = now;
       }
 
       return res.status(200).json({
         success: true,
-        message: 'Password set and shop admin account activated successfully. You can now sign in.',
+        message: 'Password set and account activated successfully. You can now sign in.',
         account: {
           email: memUser.email,
+          role: memUser.role || 'staff',
           shopName: memUser.shopName,
           tenantId: memUser.tenantId,
         },

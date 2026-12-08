@@ -4,6 +4,27 @@ export const ACTIVATION_EXPIRY_MINUTES = 15;
 export const ACTIVATION_EXPIRY_MS = ACTIVATION_EXPIRY_MINUTES * 60 * 1000;
 export const SHOP_REGISTRATION_SUBJECT = 'Welcome to NexPOS – Your Shop Account is Ready!';
 export const PASSWORD_RESET_SUBJECT = 'Reset Your NexPOS Password';
+export const WELCOME_EMAIL_SUBJECT = 'Welcome to NexPOS – Your Account is Ready!';
+export const USER_ACTIVATION_SUBJECT = 'Welcome to NexPOS – Set Your Password & Activate Account';
+export const PASSWORD_CHANGED_NOTICE_SUBJECT = 'NexPOS Security Notice – Your Password Was Updated';
+
+export function formatRoleDisplay(role = '') {
+  const map = {
+    superadmin: 'Super Admin',
+    shopadmin: 'Shop Admin',
+    admin: 'Admin',
+    manager: 'Store Manager',
+    cashier: 'Cashier',
+    waiter: 'Waiter',
+    kitchen: 'Kitchen Staff',
+    accountant: 'Accountant',
+    inventory: 'Inventory Keeper',
+    storekeeper: 'Store Keeper',
+    staff: 'Staff',
+  };
+  const key = String(role || '').toLowerCase().trim();
+  return map[key] || (key ? key.charAt(0).toUpperCase() + key.slice(1) : 'Staff');
+}
 
 let customEmailTransport = null;
 
@@ -463,6 +484,438 @@ export async function sendPasswordResetEmail({ user, resetToken, idempotencyKey 
     role: user.role,
     shopName: user.shopName || (user.role === 'superadmin' ? 'Platform Central' : 'NexPOS'),
     resetUrl,
+    loginUrl,
+    supportEmail,
+    supportPhone,
+  });
+
+  return sendEmail({
+    to: user.email,
+    subject,
+    html,
+    text,
+    idempotencyKey,
+  });
+}
+
+export function buildUserWelcomeEmail({
+  name,
+  email,
+  roleLabel,
+  shopName,
+  branch,
+  loginUrl,
+  supportEmail,
+  supportPhone,
+}) {
+  const safeName = escapeHtml(name || 'Team Member');
+  const safeEmail = escapeHtml(email);
+  const safeRole = escapeHtml(roleLabel || 'Staff');
+  const safeShopName = escapeHtml(shopName || 'NexPOS');
+  const safeBranch = escapeHtml(branch || 'Main Branch');
+  const safeLoginUrl = escapeHtml(loginUrl);
+  const safeSupportEmail = escapeHtml(supportEmail || 'support@nexpos.com');
+  const safeSupportPhone = escapeHtml(supportPhone || '+91 80000 00000');
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(WELCOME_EMAIL_SUBJECT)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
+          <tr>
+            <td style="background-color:#0f172a;padding:22px 28px;border-bottom:3px solid #f97316;">
+              <span style="font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#ffffff;">Nex<span style="color:#f97316;">POS</span></span>
+              <div style="font-size:12px;color:#94a3b8;margin-top:3px;">Team Onboarding &amp; Store Workspace</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px;">
+              <h1 style="margin:0 0 10px 0;font-size:20px;font-weight:700;color:#0f172a;">Hello ${safeName},</h1>
+              <p style="margin:0 0 12px 0;font-size:14px;line-height:1.6;color:#475569;">
+                Welcome to <strong>${safeShopName}</strong>! We're happy to have you as part of our team. Your NexPOS account has been successfully created and is ready to use.
+              </p>
+
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin:18px 0 22px 0;">
+                <tr>
+                  <td style="padding:16px 20px;">
+                    <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;margin-bottom:10px;">
+                      Your Account Details
+                    </div>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="4" style="font-size:13px;">
+                      <tr>
+                        <td style="color:#64748b;width:130px;">Name:</td>
+                        <td style="font-weight:600;color:#0f172a;">${safeName}</td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;">Email:</td>
+                        <td style="font-family:monospace;font-weight:500;color:#0f172a;">${safeEmail}</td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;">Role:</td>
+                        <td style="font-weight:600;color:#ea580c;">${safeRole}</td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;">Shop:</td>
+                        <td style="font-weight:600;color:#0f172a;">${safeShopName} (${safeBranch})</td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;">Account Status:</td>
+                        <td><span style="display:inline-block;padding:2px 8px;border-radius:4px;background-color:#ecfdf5;color:#047857;font-size:11px;font-weight:700;">Active</span></td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:0 0 14px 0;font-size:13px;line-height:1.6;color:#334155;">
+                You can now log in to NexPOS using your registered email address and the initial password provided by your administrator. For your security, you can change your password anytime from <strong>My Profile</strong> or via <strong>Forgot Password</strong> on the login page.
+              </p>
+
+              <table role="presentation" cellspacing="0" cellpadding="0" style="margin-bottom:20px;">
+                <tr>
+                  <td style="border-radius:6px;background-color:#f97316;">
+                    <a href="${safeLoginUrl}" style="display:inline-block;padding:11px 22px;font-size:13px;font-weight:700;color:#ffffff;text-decoration:none;">
+                      Sign In to NexPOS
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:0 0 18px 0;font-size:12px;color:#64748b;word-break:break-all;">
+                Login URL: <a href="${safeLoginUrl}" style="color:#ea580c;text-decoration:none;">${safeLoginUrl}</a>
+              </p>
+
+              <p style="margin:0 0 16px 0;font-size:13px;line-height:1.6;color:#475569;">
+                We're excited to have you on board!<br />
+                <strong>Best Regards,</strong><br />
+                ${safeShopName} Team<br />
+                <span style="font-size:11px;color:#94a3b8;">Powered by NexPOS</span>
+              </p>
+
+              <div style="border-top:1px solid #e2e8f0;padding-top:14px;font-size:12px;color:#64748b;">
+                Need assistance? Contact <a href="mailto:${safeSupportEmail}" style="color:#ea580c;text-decoration:none;">${safeSupportEmail}</a> | ${safeSupportPhone}
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const text = [
+    `Hello ${name || 'Team Member'},`,
+    '',
+    `Welcome to ${shopName || 'NexPOS'}!`,
+    "We're happy to have you as part of our team. Your NexPOS account has been successfully created.",
+    '',
+    'Your Account Details:',
+    `Name: ${name || 'Team Member'}`,
+    `Email: ${email}`,
+    `Role: ${roleLabel || 'Staff'}`,
+    `Shop: ${shopName || 'NexPOS'} (${branch || 'Main Branch'})`,
+    'Account Status: Active',
+    '',
+    'You can now log in to NexPOS using your registered email and initial password.',
+    'For your security, you can change your password anytime from My Profile or Forgot Password.',
+    `Login URL: ${loginUrl}`,
+    '',
+    "We're excited to have you on board!",
+    `Best Regards, ${shopName || 'NexPOS'} Team (Powered by NexPOS)`,
+    `Support: ${supportEmail || 'support@nexpos.com'} | ${supportPhone || '+91 80000 00000'}`,
+  ].join('\n');
+
+  return { subject: WELCOME_EMAIL_SUBJECT, html, text };
+}
+
+export async function sendUserWelcomeEmail({ user, shopName, idempotencyKey }) {
+  const baseUrl = resolveAppBaseUrl();
+  const loginUrl = `${baseUrl}/login`;
+  const supportEmail = (process.env.SUPPORT_EMAIL || 'support@nexpos.com').trim();
+  const supportPhone = (process.env.SUPPORT_PHONE || '+91 80000 00000').trim();
+  const resolvedShopName = shopName || user.shopName || 'NexPOS';
+  const roleLabel = formatRoleDisplay(user.role);
+
+  const { subject, html, text } = buildUserWelcomeEmail({
+    name: user.name,
+    email: user.email,
+    roleLabel,
+    shopName: resolvedShopName,
+    branch: user.branch || 'Main Branch',
+    loginUrl,
+    supportEmail,
+    supportPhone,
+  });
+
+  return sendEmail({
+    to: user.email,
+    subject,
+    html,
+    text,
+    idempotencyKey,
+  });
+}
+
+export function buildUserActivationEmail({
+  name,
+  email,
+  roleLabel,
+  shopName,
+  branch,
+  loginUrl,
+  activationUrl,
+  supportEmail,
+  supportPhone,
+}) {
+  const safeName = escapeHtml(name || 'Team Member');
+  const safeEmail = escapeHtml(email);
+  const safeRole = escapeHtml(roleLabel || 'Staff');
+  const safeShopName = escapeHtml(shopName || 'NexPOS');
+  const safeBranch = escapeHtml(branch || 'Main Branch');
+  const safeLoginUrl = escapeHtml(loginUrl);
+  const safeActivationUrl = escapeHtml(activationUrl);
+  const safeSupportEmail = escapeHtml(supportEmail || 'support@nexpos.com');
+  const safeSupportPhone = escapeHtml(supportPhone || '+91 80000 00000');
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(USER_ACTIVATION_SUBJECT)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
+          <tr>
+            <td style="background-color:#0f172a;padding:22px 28px;border-bottom:3px solid #f97316;">
+              <span style="font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#ffffff;">Nex<span style="color:#f97316;">POS</span></span>
+              <div style="font-size:12px;color:#94a3b8;margin-top:3px;">Account Activation &amp; Password Setup</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px;">
+              <h1 style="margin:0 0 10px 0;font-size:20px;font-weight:700;color:#0f172a;">Hello ${safeName},</h1>
+              <p style="margin:0 0 18px 0;font-size:14px;line-height:1.6;color:#475569;">
+                Welcome to <strong>${safeShopName}</strong>! An administrator has invited you to join NexPOS as <strong>${safeRole}</strong>. Complete your setup by creating your personal password below.
+              </p>
+
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:20px;">
+                <tr>
+                  <td style="padding:16px 20px;">
+                    <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;margin-bottom:10px;">
+                      Account Summary
+                    </div>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="4" style="font-size:13px;">
+                      <tr>
+                        <td style="color:#64748b;width:130px;">Name:</td>
+                        <td style="font-weight:600;color:#0f172a;">${safeName}</td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;">Email:</td>
+                        <td style="font-family:monospace;font-weight:500;color:#0f172a;">${safeEmail}</td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;">Role:</td>
+                        <td style="font-weight:600;color:#ea580c;">${safeRole}</td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;">Shop:</td>
+                        <td style="font-weight:600;color:#0f172a;">${safeShopName} (${safeBranch})</td>
+                      </tr>
+                      <tr>
+                        <td style="color:#64748b;">Account Status:</td>
+                        <td><span style="display:inline-block;padding:2px 8px;border-radius:4px;background-color:#fffbeb;color:#b45309;font-size:11px;font-weight:700;">Pending Activation</span></td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <div style="background-color:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:18px 20px;margin-bottom:20px;">
+                <p style="margin:0 0 14px 0;font-size:13px;line-height:1.5;color:#7c2d12;">
+                  Click <strong>Set Password</strong> below to choose your password and activate your account. This single-use link expires in <strong>${ACTIVATION_EXPIRY_MINUTES} minutes</strong>.
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0">
+                  <tr>
+                    <td style="border-radius:6px;background-color:#f97316;">
+                      <a href="${safeActivationUrl}" style="display:inline-block;padding:11px 22px;font-size:13px;font-weight:700;color:#ffffff;text-decoration:none;">
+                        Set Password &amp; Activate Account
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:12px 0 0 0;font-size:11px;color:#9a3412;word-break:break-all;">
+                  If the button does not work, copy and paste this link:<br />
+                  <a href="${safeActivationUrl}" style="color:#ea580c;">${safeActivationUrl}</a>
+                </p>
+              </div>
+
+              <p style="margin:0 0 14px 0;font-size:12px;color:#64748b;word-break:break-all;">
+                After activating your account, sign in anytime at <a href="${safeLoginUrl}" style="color:#ea580c;text-decoration:none;">${safeLoginUrl}</a>.
+              </p>
+
+              <p style="margin:0 0 16px 0;font-size:13px;line-height:1.6;color:#475569;">
+                Best Regards,<br />
+                ${safeShopName} Team<br />
+                <span style="font-size:11px;color:#94a3b8;">Powered by NexPOS</span>
+              </p>
+
+              <div style="border-top:1px solid #e2e8f0;padding-top:14px;font-size:12px;color:#64748b;">
+                Support: <a href="mailto:${safeSupportEmail}" style="color:#ea580c;text-decoration:none;">${safeSupportEmail}</a> | ${safeSupportPhone}
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const text = [
+    `Hello ${name || 'Team Member'},`,
+    '',
+    `Welcome to ${shopName || 'NexPOS'}!`,
+    `Your NexPOS ${roleLabel || 'Staff'} account has been created and is waiting for password setup.`,
+    `Email: ${email}`,
+    `Shop: ${shopName || 'NexPOS'} (${branch || 'Main Branch'})`,
+    'Account Status: Pending Activation',
+    '',
+    `Set your password and activate your account (single-use link, expires in ${ACTIVATION_EXPIRY_MINUTES} minutes):`,
+    activationUrl,
+    '',
+    `Login URL: ${loginUrl}`,
+    `Support: ${supportEmail || 'support@nexpos.com'} | ${supportPhone || '+91 80000 00000'}`,
+  ].join('\n');
+
+  return { subject: USER_ACTIVATION_SUBJECT, html, text };
+}
+
+export async function sendUserActivationEmail({ user, shopName, activationToken, idempotencyKey }) {
+  const baseUrl = resolveAppBaseUrl();
+  const loginUrl = `${baseUrl}/login`;
+  const activationUrl = `${baseUrl}/activate-account?token=${encodeURIComponent(activationToken)}`;
+  const supportEmail = (process.env.SUPPORT_EMAIL || 'support@nexpos.com').trim();
+  const supportPhone = (process.env.SUPPORT_PHONE || '+91 80000 00000').trim();
+  const resolvedShopName = shopName || user.shopName || 'NexPOS';
+  const roleLabel = formatRoleDisplay(user.role);
+
+  const { subject, html, text } = buildUserActivationEmail({
+    name: user.name,
+    email: user.email,
+    roleLabel,
+    shopName: resolvedShopName,
+    branch: user.branch || 'Main Branch',
+    loginUrl,
+    activationUrl,
+    supportEmail,
+    supportPhone,
+  });
+
+  return sendEmail({
+    to: user.email,
+    subject,
+    html,
+    text,
+    idempotencyKey,
+  });
+}
+
+export function buildPasswordChangedNoticeEmail({
+  name,
+  email,
+  shopName,
+  roleLabel,
+  loginUrl,
+  supportEmail,
+  supportPhone,
+}) {
+  const safeName = escapeHtml(name || 'Team Member');
+  const safeEmail = escapeHtml(email);
+  const safeShopName = escapeHtml(shopName || 'NexPOS');
+  const safeRole = escapeHtml(roleLabel || 'Staff');
+  const safeLoginUrl = escapeHtml(loginUrl);
+  const safeSupportEmail = escapeHtml(supportEmail || 'support@nexpos.com');
+  const safeSupportPhone = escapeHtml(supportPhone || '+91 80000 00000');
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(PASSWORD_CHANGED_NOTICE_SUBJECT)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;">
+          <tr>
+            <td style="background-color:#0f172a;padding:22px 28px;border-bottom:3px solid #f97316;">
+              <span style="font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#ffffff;">Nex<span style="color:#f97316;">POS</span></span>
+              <div style="font-size:12px;color:#94a3b8;margin-top:3px;">Account Security Notice</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px;">
+              <h1 style="margin:0 0 10px 0;font-size:18px;font-weight:700;color:#0f172a;">Your Password Was Updated</h1>
+              <p style="margin:0 0 16px 0;font-size:14px;line-height:1.6;color:#475569;">
+                Hello ${safeName}, your store administrator updated the password for your <strong>${safeShopName}</strong> (${safeRole}) account (<code>${safeEmail}</code>).
+              </p>
+              <p style="margin:0 0 18px 0;font-size:13px;line-height:1.6;color:#475569;">
+                For your security, passwords are never sent by email. You can sign in using the new password provided by your administrator, or use <strong>Forgot Password</strong> on the login screen to set your own password anytime.
+              </p>
+              <p style="margin:0 0 18px 0;font-size:12px;color:#64748b;">
+                Login URL: <a href="${safeLoginUrl}" style="color:#ea580c;text-decoration:none;">${safeLoginUrl}</a>
+              </p>
+              <div style="border-top:1px solid #e2e8f0;padding-top:14px;font-size:12px;color:#64748b;">
+                If you weren't expecting this change, contact your administrator or <a href="mailto:${safeSupportEmail}" style="color:#ea580c;text-decoration:none;">${safeSupportEmail}</a> | ${safeSupportPhone}
+              </div>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const text = [
+    `Hello ${name || 'Team Member'},`,
+    '',
+    `An administrator updated the password for your ${shopName || 'NexPOS'} (${roleLabel || 'Staff'}) account (${email}).`,
+    'For security, the password is not included in this email.',
+    `Login URL: ${loginUrl}`,
+    `Support: ${supportEmail || 'support@nexpos.com'} | ${supportPhone || '+91 80000 00000'}`,
+  ].join('\n');
+
+  return { subject: PASSWORD_CHANGED_NOTICE_SUBJECT, html, text };
+}
+
+export async function sendPasswordChangedNoticeEmail({ user, shopName, idempotencyKey }) {
+  const baseUrl = resolveAppBaseUrl();
+  const loginUrl = `${baseUrl}/login`;
+  const supportEmail = (process.env.SUPPORT_EMAIL || 'support@nexpos.com').trim();
+  const supportPhone = (process.env.SUPPORT_PHONE || '+91 80000 00000').trim();
+  const resolvedShopName = shopName || user.shopName || 'NexPOS';
+  const roleLabel = formatRoleDisplay(user.role);
+
+  const { subject, html, text } = buildPasswordChangedNoticeEmail({
+    name: user.name,
+    email: user.email,
+    shopName: resolvedShopName,
+    roleLabel,
     loginUrl,
     supportEmail,
     supportPhone,
