@@ -504,6 +504,8 @@ export function buildUserWelcomeEmail({
   roleLabel,
   shopName,
   branch,
+  initialPassword = '',
+  changePasswordUrl,
   loginUrl,
   supportEmail,
   supportPhone,
@@ -513,6 +515,9 @@ export function buildUserWelcomeEmail({
   const safeRole = escapeHtml(roleLabel || 'Staff');
   const safeShopName = escapeHtml(shopName || 'NexPOS');
   const safeBranch = escapeHtml(branch || 'Main Branch');
+  const hasInitialPassword = typeof initialPassword === 'string' && initialPassword.length > 0;
+  const safeInitialPassword = hasInitialPassword ? escapeHtml(initialPassword) : '';
+  const safeChangePasswordUrl = escapeHtml(changePasswordUrl || loginUrl);
   const safeLoginUrl = escapeHtml(loginUrl);
   const safeSupportEmail = escapeHtml(supportEmail || 'support@nexpos.com');
   const safeSupportPhone = escapeHtml(supportPhone || '+91 80000 00000');
@@ -548,9 +553,9 @@ export function buildUserWelcomeEmail({
                     <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;margin-bottom:10px;">
                       Your Account Details
                     </div>
-                    <table role="presentation" width="100%" cellspacing="0" cellpadding="4" style="font-size:13px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="5" style="font-size:13px;">
                       <tr>
-                        <td style="color:#64748b;width:130px;">Name:</td>
+                        <td style="color:#64748b;width:135px;">Name:</td>
                         <td style="font-weight:600;color:#0f172a;">${safeName}</td>
                       </tr>
                       <tr>
@@ -565,6 +570,16 @@ export function buildUserWelcomeEmail({
                         <td style="color:#64748b;">Shop:</td>
                         <td style="font-weight:600;color:#0f172a;">${safeShopName} (${safeBranch})</td>
                       </tr>
+                      ${
+                        hasInitialPassword
+                          ? `<tr>
+                        <td style="color:#64748b;">Initial Password:</td>
+                        <td>
+                          <span style="display:inline-block;padding:4px 10px;border-radius:5px;background-color:#fff7ed;border:1px solid #fdba74;font-family:monospace;font-size:14px;font-weight:700;letter-spacing:0.03em;color:#9a3412;">${safeInitialPassword}</span>
+                        </td>
+                      </tr>`
+                          : ''
+                      }
                       <tr>
                         <td style="color:#64748b;">Account Status:</td>
                         <td><span style="display:inline-block;padding:2px 8px;border-radius:4px;background-color:#ecfdf5;color:#047857;font-size:11px;font-weight:700;">Active</span></td>
@@ -574,22 +589,34 @@ export function buildUserWelcomeEmail({
                 </tr>
               </table>
 
-              <p style="margin:0 0 14px 0;font-size:13px;line-height:1.6;color:#334155;">
-                You can now log in to NexPOS using your registered email address and the initial password provided by your administrator. For your security, you can change your password anytime from <strong>My Profile</strong> or via <strong>Forgot Password</strong> on the login page.
-              </p>
-
-              <table role="presentation" cellspacing="0" cellpadding="0" style="margin-bottom:20px;">
-                <tr>
-                  <td style="border-radius:6px;background-color:#f97316;">
-                    <a href="${safeLoginUrl}" style="display:inline-block;padding:11px 22px;font-size:13px;font-weight:700;color:#ffffff;text-decoration:none;">
-                      Sign In to NexPOS
-                    </a>
-                  </td>
-                </tr>
-              </table>
+              <div style="background-color:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:18px 20px;margin-bottom:20px;">
+                <p style="margin:0 0 14px 0;font-size:13px;line-height:1.6;color:#7c2d12;">
+                  ${
+                    hasInitialPassword
+                      ? 'You can now sign in to NexPOS using your registered email and initial password above. For security, please change your password after your first login.'
+                      : 'You can sign in to NexPOS anytime using your registered email and password, or update your password below.'
+                  }
+                </p>
+                <table role="presentation" cellspacing="0" cellpadding="0">
+                  <tr>
+                    <td style="border-radius:6px;background-color:#f97316;">
+                      <a href="${safeChangePasswordUrl}" style="display:inline-block;padding:11px 22px;font-size:13px;font-weight:700;color:#ffffff;text-decoration:none;">
+                        Change Password
+                      </a>
+                    </td>
+                    <td style="width:12px;"></td>
+                    <td style="border-radius:6px;border:1px solid #cbd5e1;background-color:#ffffff;">
+                      <a href="${safeLoginUrl}" style="display:inline-block;padding:10px 18px;font-size:13px;font-weight:600;color:#0f172a;text-decoration:none;">
+                        Sign In to NexPOS
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+              </div>
 
               <p style="margin:0 0 18px 0;font-size:12px;color:#64748b;word-break:break-all;">
-                Login URL: <a href="${safeLoginUrl}" style="color:#ea580c;text-decoration:none;">${safeLoginUrl}</a>
+                Login URL: <a href="${safeLoginUrl}" style="color:#ea580c;text-decoration:none;">${safeLoginUrl}</a><br />
+                Change Password URL: <a href="${safeChangePasswordUrl}" style="color:#ea580c;text-decoration:none;">${safeChangePasswordUrl}</a>
               </p>
 
               <p style="margin:0 0 16px 0;font-size:13px;line-height:1.6;color:#475569;">
@@ -622,10 +649,11 @@ export function buildUserWelcomeEmail({
     `Email: ${email}`,
     `Role: ${roleLabel || 'Staff'}`,
     `Shop: ${shopName || 'NexPOS'} (${branch || 'Main Branch'})`,
+    ...(hasInitialPassword ? [`Initial Password: ${initialPassword}`] : []),
     'Account Status: Active',
     '',
-    'You can now log in to NexPOS using your registered email and initial password.',
-    'For your security, you can change your password anytime from My Profile or Forgot Password.',
+    'For security, please change your password after your first login:',
+    `Change Password: ${changePasswordUrl || loginUrl}`,
     `Login URL: ${loginUrl}`,
     '',
     "We're excited to have you on board!",
@@ -636,9 +664,10 @@ export function buildUserWelcomeEmail({
   return { subject: WELCOME_EMAIL_SUBJECT, html, text };
 }
 
-export async function sendUserWelcomeEmail({ user, shopName, idempotencyKey }) {
+export async function sendUserWelcomeEmail({ user, shopName, initialPassword = '', idempotencyKey }) {
   const baseUrl = resolveAppBaseUrl();
   const loginUrl = `${baseUrl}/login`;
+  const changePasswordUrl = `${baseUrl}/change-password`;
   const supportEmail = (process.env.SUPPORT_EMAIL || 'support@nexpos.com').trim();
   const supportPhone = (process.env.SUPPORT_PHONE || '+91 80000 00000').trim();
   const resolvedShopName = shopName || user.shopName || 'NexPOS';
@@ -650,6 +679,8 @@ export async function sendUserWelcomeEmail({ user, shopName, idempotencyKey }) {
     roleLabel,
     shopName: resolvedShopName,
     branch: user.branch || 'Main Branch',
+    initialPassword,
+    changePasswordUrl,
     loginUrl,
     supportEmail,
     supportPhone,

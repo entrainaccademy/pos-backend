@@ -1,1 +1,24 @@
-[]
+[
+  {
+    "_id": "rec_1796711418259_gsc0",
+    "id": "rec_1796711418259_gsc0",
+    "tenantId": "shop_biryani_test",
+    "dishName": "Vegetable Dum Biryani",
+    "normalizedName": "vegetable dum biryani",
+    "category": "Main Course",
+    "sellingPrice": 240,
+    "image": "https://example.com/images/dum-biryani-updated.jpg",
+    "instructions": "",
+    "status": "Active",
+    "ingredients": [
+      {
+        "productId": "ing_rice_1",
+        "ingredientName": "Basmati Rice",
+        "quantity": 200,
+        "unit": "g"
+      }
+    ],
+    "calculatedCost": 24,
+    "createdAt": "2026-12-08T06:30:18.259Z"
+  }
+]

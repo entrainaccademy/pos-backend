@@ -82,6 +82,17 @@ function sanitizeUser(u) {
   return obj;
 }
 
+// Helper to persist partial updates safely via $set (avoids Mongoose subdocument conflicts when permissions is an array)
+async function persistUserUpdates(targetUser, updateFields, masterSync = true) {
+  Object.assign(targetUser, updateFields);
+  if (mongoose.connection.readyState === 1) {
+    await User.updateOne({ _id: targetUser._id }, { $set: updateFields });
+    if (masterSync) {
+      await MasterUser.updateOne({ email: targetUser.email }, { $set: updateFields }).catch(() => {});
+    }
+  }
+}
+
 // ==========================================
 // 0. PROFILE & SESSION MANAGEMENT
 // ==========================================
@@ -833,6 +844,7 @@ router.post('/', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, n
         ? await sendUserWelcomeEmail({
             user: createdUser,
             shopName: userShopName,
+            initialPassword: trimmedPassword,
             idempotencyKey: `user-welcome-${createdUser._id}-1`,
           })
         : await sendUserActivationEmail({
@@ -1010,37 +1022,46 @@ router.put('/:id', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res,
     }
 
     // Apply updates
-    if (name) targetUser.name = name.trim();
-    if (phone !== undefined) targetUser.phone = String(phone).trim();
-    if (jobRole !== undefined) targetUser.jobRole = String(jobRole).trim();
-    if (branch !== undefined) targetUser.branch = String(branch).trim();
-    if (salary !== undefined) targetUser.salary = Number(salary);
-    if (role) targetUser.role = role;
-    if (permissions && typeof permissions === 'object') {
-      // Non-admins cannot grant canEditSettings
-      if (req.user.role !== 'admin') {
-        permissions.canEditSettings = false;
+    const updateFields = {};
+    if (name) {
+      targetUser.name = name.trim();
+      updateFields.name = targetUser.name;
+    }
+    if (phone !== undefined) {
+      targetUser.phone = String(phone).trim();
+      updateFields.phone = targetUser.phone;
+    }
+    if (jobRole !== undefined) {
+      targetUser.jobRole = String(jobRole).trim();
+      updateFields.jobRole = targetUser.jobRole;
+    }
+    if (branch !== undefined) {
+      targetUser.branch = String(branch).trim();
+      updateFields.branch = targetUser.branch;
+    }
+    if (salary !== undefined) {
+      targetUser.salary = Number(salary);
+      updateFields.salary = targetUser.salary;
+    }
+    if (role) {
+      targetUser.role = role;
+      updateFields.role = targetUser.role;
+    }
+    if (permissions !== undefined) {
+      if (Array.isArray(permissions)) {
+        targetUser.permissions = permissions;
+        updateFields.permissions = permissions;
+      } else if (permissions && typeof permissions === 'object' && !Array.isArray(targetUser.permissions)) {
+        if (req.user.role !== 'admin' && req.user.role !== 'shopadmin') {
+          permissions.canEditSettings = false;
+        }
+        targetUser.permissions = { ...(targetUser.permissions || {}), ...permissions };
+        updateFields.permissions = targetUser.permissions;
       }
-      targetUser.permissions = { ...targetUser.permissions, ...permissions };
     }
 
-    if (mongoose.connection.readyState === 1) {
-      await targetUser.save();
-      try {
-        await MasterUser.updateOne(
-          { email: targetUser.email },
-          {
-            $set: {
-              name: targetUser.name,
-              role: targetUser.role,
-              phone: targetUser.phone,
-              branch: targetUser.branch,
-              status: targetUser.status,
-              permissions: targetUser.permissions,
-            },
-          }
-        );
-      } catch (masterErr) {}
+    if (Object.keys(updateFields).length > 0) {
+      await persistUserUpdates(targetUser, updateFields);
     }
 
     await logActivity(req, 'USER_UPDATED', 'User', `Updated details for ${targetUser.name} (${targetUser.role})`, {
@@ -1130,25 +1151,7 @@ router.patch('/:id/status', requirePermission(PERMISSIONS.USERS_MANAGE), async (
       }
     }
 
-    targetUser.status = status;
-    if (mongoose.connection.readyState === 1) {
-      await targetUser.save();
-      try {
-        await MasterUser.updateOne(
-          { email: targetUser.email },
-          {
-            $set: {
-              name: targetUser.name,
-              role: targetUser.role,
-              phone: targetUser.phone,
-              branch: targetUser.branch,
-              status: targetUser.status,
-              permissions: targetUser.permissions,
-            },
-          }
-        );
-      } catch (masterErr) {}
-    }
+    await persistUserUpdates(targetUser, { status });
 
     await logActivity(
       req,
@@ -1206,29 +1209,10 @@ router.post('/:id/reset-password', requirePermission(PERMISSIONS.USERS_MANAGE), 
 
     const hashedPassword = await bcrypt.hash(String(newPassword), 10);
     const now = new Date();
-    targetUser.password = hashedPassword;
-    targetUser.passwordUpdatedAt = now;
-
-    if (mongoose.connection.readyState === 1) {
-      await targetUser.save();
-      try {
-        await MasterUser.updateOne(
-          { email: targetUser.email },
-          {
-            $set: {
-              password: hashedPassword,
-              passwordUpdatedAt: now,
-              name: targetUser.name,
-              role: targetUser.role,
-              phone: targetUser.phone,
-              branch: targetUser.branch,
-              status: targetUser.status,
-              permissions: targetUser.permissions,
-            },
-          }
-        );
-      } catch (masterErr) {}
-    }
+    await persistUserUpdates(targetUser, {
+      password: hashedPassword,
+      passwordUpdatedAt: now,
+    });
 
     // Strictly ensure password is NEVER recorded in activity log!
     await logActivity(
@@ -1312,28 +1296,17 @@ router.post('/:id/resend-welcome-email', requirePermission(PERMISSIONS.USERS_MAN
       idempotencyKey: `user-welcome-${targetUser._id}-${attemptNumber}`,
     });
 
-    targetUser.emailAttempts = attemptNumber;
-    targetUser.lastOnboardingEmailSentAt = new Date();
+    const attemptTimestamp = new Date();
 
     if (delivery.success) {
-      targetUser.welcomeEmailStatus = 'sent';
-      targetUser.welcomeEmailSentAt = delivery.sentAt || new Date();
-      targetUser.lastEmailError = '';
-      if (mongoose.connection.readyState === 1) {
-        await targetUser.save();
-        await MasterUser.updateOne(
-          { email: targetUser.email },
-          {
-            $set: {
-              welcomeEmailStatus: targetUser.welcomeEmailStatus,
-              welcomeEmailSentAt: targetUser.welcomeEmailSentAt,
-              lastEmailError: '',
-              emailAttempts: targetUser.emailAttempts,
-              lastOnboardingEmailSentAt: targetUser.lastOnboardingEmailSentAt,
-            },
-          }
-        ).catch(() => {});
-      }
+      const sentAt = delivery.sentAt || attemptTimestamp;
+      await persistUserUpdates(targetUser, {
+        emailAttempts: attemptNumber,
+        lastOnboardingEmailSentAt: attemptTimestamp,
+        welcomeEmailStatus: 'sent',
+        welcomeEmailSentAt: sentAt,
+        lastEmailError: '',
+      });
 
       await logActivity(req, 'USER_WELCOME_EMAIL_RESENT', 'User', `Resent welcome email to ${targetUser.email}`, {
         targetId: targetUser._id,
@@ -1348,11 +1321,13 @@ router.post('/:id/resend-welcome-email', requirePermission(PERMISSIONS.USERS_MAN
       });
     }
 
-    targetUser.welcomeEmailStatus = 'failed';
-    targetUser.lastEmailError = delivery.error || 'Email delivery failed.';
-    if (mongoose.connection.readyState === 1) {
-      await targetUser.save();
-    }
+    const lastEmailError = delivery.error || 'Email delivery failed.';
+    await persistUserUpdates(targetUser, {
+      emailAttempts: attemptNumber,
+      lastOnboardingEmailSentAt: attemptTimestamp,
+      welcomeEmailStatus: 'failed',
+      lastEmailError,
+    });
 
     return res.status(502).json({
       success: false,
@@ -1398,26 +1373,14 @@ router.post('/:id/resend-activation-email', requirePermission(PERMISSIONS.USERS_
     }
 
     const { rawToken, tokenHash, expiresAt } = generateActivationToken();
-    targetUser.activationTokenHash = tokenHash;
-    targetUser.activationTokenExpiresAt = expiresAt;
-    targetUser.activationTokenUsedAt = null;
-
     const shopName = await resolveUserShopName(targetUser.tenantId, targetUser.shopName || req.user?.shopName || 'NexPOS');
     const attemptNumber = (targetUser.emailAttempts || 0) + 1;
 
-    if (mongoose.connection.readyState === 1) {
-      await targetUser.save();
-      await MasterUser.updateOne(
-        { email: targetUser.email },
-        {
-          $set: {
-            activationTokenHash: tokenHash,
-            activationTokenExpiresAt: expiresAt,
-            activationTokenUsedAt: null,
-          },
-        }
-      ).catch(() => {});
-    }
+    await persistUserUpdates(targetUser, {
+      activationTokenHash: tokenHash,
+      activationTokenExpiresAt: expiresAt,
+      activationTokenUsedAt: null,
+    });
 
     const delivery = await sendUserActivationEmail({
       user: targetUser,
@@ -1426,28 +1389,17 @@ router.post('/:id/resend-activation-email', requirePermission(PERMISSIONS.USERS_
       idempotencyKey: `user-activate-${targetUser._id}-${attemptNumber}`,
     });
 
-    targetUser.emailAttempts = attemptNumber;
-    targetUser.lastOnboardingEmailSentAt = new Date();
+    const attemptTimestamp = new Date();
 
     if (delivery.success) {
-      targetUser.activationEmailStatus = 'sent';
-      targetUser.activationEmailSentAt = delivery.sentAt || new Date();
-      targetUser.lastEmailError = '';
-      if (mongoose.connection.readyState === 1) {
-        await targetUser.save();
-        await MasterUser.updateOne(
-          { email: targetUser.email },
-          {
-            $set: {
-              activationEmailStatus: targetUser.activationEmailStatus,
-              activationEmailSentAt: targetUser.activationEmailSentAt,
-              lastEmailError: '',
-              emailAttempts: targetUser.emailAttempts,
-              lastOnboardingEmailSentAt: targetUser.lastOnboardingEmailSentAt,
-            },
-          }
-        ).catch(() => {});
-      }
+      const sentAt = delivery.sentAt || attemptTimestamp;
+      await persistUserUpdates(targetUser, {
+        emailAttempts: attemptNumber,
+        lastOnboardingEmailSentAt: attemptTimestamp,
+        activationEmailStatus: 'sent',
+        activationEmailSentAt: sentAt,
+        lastEmailError: '',
+      });
 
       await logActivity(req, 'USER_ACTIVATION_EMAIL_RESENT', 'User', `Resent activation email to ${targetUser.email}`, {
         targetId: targetUser._id,
@@ -1462,11 +1414,13 @@ router.post('/:id/resend-activation-email', requirePermission(PERMISSIONS.USERS_
       });
     }
 
-    targetUser.activationEmailStatus = 'failed';
-    targetUser.lastEmailError = delivery.error || 'Email delivery failed.';
-    if (mongoose.connection.readyState === 1) {
-      await targetUser.save();
-    }
+    const lastEmailError = delivery.error || 'Email delivery failed.';
+    await persistUserUpdates(targetUser, {
+      emailAttempts: attemptNumber,
+      lastOnboardingEmailSentAt: attemptTimestamp,
+      activationEmailStatus: 'failed',
+      lastEmailError,
+    });
 
     return res.status(502).json({
       success: false,

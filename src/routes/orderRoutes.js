@@ -696,13 +696,18 @@ router.post('/', authenticateUser, async (req, res, next) => {
       throw stockErr;
     }
 
+    const initialKotNumber = `KOT-${orderNumber}-1`;
+    const isMemDineIn = serviceType === 'Dine in';
+    const trimmedNotes = kitchenNotes ? String(kitchenNotes).trim() : '';
+
     const memoryOrder = {
       _id: memOrderId,
       tenantId: orderTenantId,
       orderNumber,
       pickupToken,
       serviceType,
-      tableNumber: serviceType === 'Dine in' ? (tableNumber || 'Table 1') : null,
+      tableId: isMemDineIn ? resolvedTableId || null : null,
+      tableNumber: isMemDineIn ? (resolvedTableName || 'Table 1') : null,
       items: sanitizedItems,
       subtotal: validatedSubtotal,
       discount: validatedDiscount,
@@ -718,11 +723,27 @@ router.post('/', authenticateUser, async (req, res, next) => {
       billingDetails,
       total: validatedTotal,
       paymentMethod,
-      paymentStatus: req.body.paymentStatus || 'PAID',
+      paymentStatus: req.body.paymentStatus || (isMemDineIn || paymentMethod === 'Pending' ? 'PENDING' : 'PAID'),
       orderStatus: req.body.orderStatus || 'CONFIRMED',
       cashTendered: paymentMethod === 'Cash' && cashTendered ? Number(cashTendered) : null,
       changeDue: paymentMethod === 'Cash' && changeDue !== undefined ? Number(changeDue) : null,
-      kitchenNotes: kitchenNotes ? String(kitchenNotes).trim() : '',
+      kitchenNotes: trimmedNotes,
+      kotRecords: [
+        {
+          kotNumber: initialKotNumber,
+          printedAt: new Date().toISOString(),
+          notes: trimmedNotes,
+          addedBy: authUser?.name || authUser?.email || 'Staff',
+          items: sanitizedItems.map((it) => ({
+            name: it.name,
+            category: it.category || '',
+            price: it.price,
+            quantity: it.quantity,
+            total: it.total,
+            notes: it.notes || '',
+          })),
+        },
+      ],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -1184,6 +1205,58 @@ router.post('/:id/refund', authenticateUser, async (req, res, next) => {
   }
 });
 
+/**
+ * Merge newly added items, batch notes, stock movements, and sequential KOT onto an order.
+ */
+function applyAddedItemsToOrder(order, newSanitizedItems, kitchenNotes, addedBy, stockResult, settings) {
+  order.items = order.items || [];
+  for (const newIt of newSanitizedItems) {
+    const match = order.items.find(
+      (existing) =>
+        existing.name.trim().toLowerCase() === newIt.name.trim().toLowerCase() &&
+        Number(existing.price) === Number(newIt.price) &&
+        String(existing.notes || '').trim() === String(newIt.notes || '').trim()
+    );
+    if (match) {
+      match.quantity = Number(match.quantity || 0) + Number(newIt.quantity || 1);
+      match.total = Number(match.price) * Number(match.quantity);
+    } else {
+      order.items.push(newIt);
+    }
+  }
+
+  order.deductedMovements = [
+    ...(order.deductedMovements || []),
+    ...(stockResult?.deductedMovements || []),
+  ];
+
+  const cleanBatchNotes = String(kitchenNotes || '').trim();
+  if (cleanBatchNotes) {
+    order.kitchenNotes = [order.kitchenNotes, cleanBatchNotes].filter(Boolean).join(' | ');
+  }
+
+  const nextSeq = (order.kotRecords?.length || 0) + 1;
+  const newKot = {
+    kotNumber: `KOT-${order.orderNumber}-${nextSeq}`,
+    printedAt: new Date(),
+    notes: cleanBatchNotes,
+    addedBy: addedBy || 'Cashier',
+    items: newSanitizedItems.map((it) => ({
+      name: it.name,
+      category: it.category || '',
+      price: it.price,
+      quantity: it.quantity,
+      total: it.total,
+      notes: it.notes || '',
+    })),
+  };
+  order.kotRecords = order.kotRecords || [];
+  order.kotRecords.push(newKot);
+
+  recalculateOrderTotals(order, settings);
+  return newKot;
+}
+
 // POST /api/orders/:id/add-items - Append additional food items to an occupied table order & issue a new KOT
 router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
   try {
@@ -1214,6 +1287,28 @@ router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
         ? req.body?.tenantId || req.query?.shopId || authUser?.tenantId || 'shop_laban_01'
         : authUser?.tenantId || 'shop_laban_01';
     const settings = await getEffectiveSettings(tenantId);
+    const addedByName = authUser?.name || authUser?.email || 'Cashier';
+
+    const validateAddedStock = async (order) => {
+      try {
+        return await validateAndDeductOrderStock({
+          items: newSanitizedItems,
+          tenantId,
+          orderId: order._id,
+          orderNumber: order.orderNumber,
+          staffName: addedByName,
+        });
+      } catch (stockErr) {
+        if (
+          stockErr instanceof InsufficientStockError ||
+          stockErr instanceof InventoryValidationError ||
+          stockErr.statusCode === 400
+        ) {
+          return { stockErrorStatus: 400, stockErr };
+        }
+        throw stockErr;
+      }
+    };
 
     if (mongoose.connection.readyState === 1) {
       return await tenantStorage.run({ tenantId }, async () => {
@@ -1231,74 +1326,23 @@ router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
           });
         }
 
-        let stockResult = { deductedMovements: [] };
-        try {
-          stockResult = await validateAndDeductOrderStock({
-            items: newSanitizedItems,
-            tenantId,
-            orderId: order._id,
-            orderNumber: order.orderNumber,
-            staffName: authUser?.name || authUser?.email || 'Cashier',
+        const stockResult = await validateAddedStock(order);
+        if (stockResult.stockErrorStatus) {
+          return res.status(400).json({
+            success: false,
+            error: stockResult.stockErr.message,
+            shortages: stockResult.stockErr.shortages || [],
           });
-        } catch (stockErr) {
-          if (
-            stockErr instanceof InsufficientStockError ||
-            stockErr instanceof InventoryValidationError ||
-            stockErr.statusCode === 400
-          ) {
-            return res.status(400).json({
-              success: false,
-              error: stockErr.message,
-              shortages: stockErr.shortages || [],
-            });
-          }
-          throw stockErr;
         }
 
-        for (const newIt of newSanitizedItems) {
-          const match = (order.items || []).find(
-            (existing) =>
-              existing.name.trim().toLowerCase() === newIt.name.trim().toLowerCase() &&
-              Number(existing.price) === Number(newIt.price) &&
-              String(existing.notes || '').trim() === String(newIt.notes || '').trim()
-          );
-          if (match) {
-            match.quantity = Number(match.quantity || 0) + Number(newIt.quantity || 1);
-            match.total = Number(match.price) * Number(match.quantity);
-          } else {
-            order.items.push(newIt);
-          }
-        }
-
-        order.deductedMovements = [
-          ...(order.deductedMovements || []),
-          ...(stockResult.deductedMovements || []),
-        ];
-
-        const cleanBatchNotes = String(kitchenNotes || '').trim();
-        if (cleanBatchNotes) {
-          order.kitchenNotes = [order.kitchenNotes, cleanBatchNotes].filter(Boolean).join(' | ');
-        }
-
-        const nextSeq = (order.kotRecords?.length || 0) + 1;
-        const newKot = {
-          kotNumber: `KOT-${order.orderNumber}-${nextSeq}`,
-          printedAt: new Date(),
-          notes: cleanBatchNotes,
-          addedBy: authUser?.name || authUser?.email || 'Cashier',
-          items: newSanitizedItems.map((it) => ({
-            name: it.name,
-            category: it.category || '',
-            price: it.price,
-            quantity: it.quantity,
-            total: it.total,
-            notes: it.notes || '',
-          })),
-        };
-        order.kotRecords = order.kotRecords || [];
-        order.kotRecords.push(newKot);
-
-        recalculateOrderTotals(order, settings);
+        const newKot = applyAddedItemsToOrder(
+          order,
+          newSanitizedItems,
+          kitchenNotes,
+          addedByName,
+          stockResult,
+          settings
+        );
         await order.save();
 
         const idx = memoryOrders.findIndex(
@@ -1317,7 +1361,52 @@ router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
       });
     }
 
-    return res.status(503).json({ success: false, error: 'Database connection required to add items.' });
+    // Memory-store fallback when database is offline
+    const memOrder = memoryOrders.find(
+      (o) =>
+        String(o.tenantId) === String(tenantId) &&
+        (String(o._id) === String(id) || o.orderNumber === id)
+    );
+    if (!memOrder) {
+      return res.status(404).json({ success: false, error: 'Active table order not found.' });
+    }
+    if (
+      memOrder.paymentStatus === 'PAID' ||
+      ['COMPLETED', 'CANCELLED', 'REFUNDED'].includes(memOrder.orderStatus)
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: `Cannot add items to order ${memOrder.orderNumber} because it is already ${String(memOrder.orderStatus || '').toLowerCase()}.`,
+      });
+    }
+
+    const memStockResult = await validateAddedStock(memOrder);
+    if (memStockResult.stockErrorStatus) {
+      return res.status(400).json({
+        success: false,
+        error: memStockResult.stockErr.message,
+        shortages: memStockResult.stockErr.shortages || [],
+      });
+    }
+
+    const newKot = applyAddedItemsToOrder(
+      memOrder,
+      newSanitizedItems,
+      kitchenNotes,
+      addedByName,
+      memStockResult,
+      settings
+    );
+    memOrder.updatedAt = new Date().toISOString();
+    saveOrdersToDisk();
+
+    return res.status(200).json({
+      success: true,
+      source: 'memory-fallback',
+      message: `Added ${newSanitizedItems.length} item(s) to ${memOrder.orderNumber} (${newKot.kotNumber}).`,
+      data: memOrder,
+      newKot,
+    });
   } catch (error) {
     next(error);
   }
