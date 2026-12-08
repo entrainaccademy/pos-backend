@@ -1,1 +1,118 @@
-[]
+[
+  {
+    "tenantId": "labanadmin_gmail_com",
+    "orderNumber": "LBN-1011",
+    "pickupToken": "Token #11",
+    "serviceType": "Dine in",
+    "tableId": "6b17bad9f8aba5d3d89d43ea",
+    "tableNumber": "t7",
+    "tableNames": [
+      "t7"
+    ],
+    "billNumber": "",
+    "items": [
+      {
+        "recipeId": "6b17982275f928cfd5187b93",
+        "itemType": "recipe",
+        "name": "chiken biriyani full",
+        "variantId": "",
+        "variantName": "",
+        "variantSku": "",
+        "variant": "",
+        "category": "Main Course",
+        "refundedQuantity": 0,
+        "price": 110,
+        "quantity": 1,
+        "total": 110,
+        "notes": "",
+        "_id": "6b17df6209eb16e5d8e5d093"
+      }
+    ],
+    "subtotal": 110,
+    "discount": 0,
+    "discountPercent": 0,
+    "tax": 0,
+    "taxRate": 0,
+    "taxPricingType": "exclusive",
+    "gstEnabled": false,
+    "stockDeducted": true,
+    "stockRestored": false,
+    "idempotencyKey": "5a89c62f-0e56-4eb1-8a73-2a0eea27ad17",
+    "refundedAmount": 0,
+    "deductedMovements": [
+      {
+        "productId": "6b17979a75f928cfd518793d",
+        "ingredientName": "chicken",
+        "variantId": "",
+        "variantName": "",
+        "recipeId": "6b17982275f928cfd5187b93",
+        "recipeName": "chiken biriyani full",
+        "soldItemName": "chiken biriyani full",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.1,
+        "perUnitQuantity": 0.1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b17df6209eb16e5d8e5d094"
+      },
+      {
+        "productId": "6b1796b075f928cfd5187650",
+        "ingredientName": "rice",
+        "variantId": "",
+        "variantName": "",
+        "recipeId": "6b17982275f928cfd5187b93",
+        "recipeName": "chiken biriyani full",
+        "soldItemName": "chiken biriyani full",
+        "soldQuantity": 1,
+        "deductedQuantity": 0.1,
+        "perUnitQuantity": 0.1,
+        "restoredQuantity": 0,
+        "unit": "kg",
+        "_id": "6b17df6209eb16e5d8e5d095"
+      }
+    ],
+    "billingDetails": {
+      "businessName": "buckeez",
+      "address": "",
+      "phone": "9745235226",
+      "gstin": "",
+      "receiptFooter": "Thank you for visiting buckeez! Please visit again.",
+      "paperSize": "88mm"
+    },
+    "total": 110,
+    "paymentMethod": "Pending",
+    "paymentStatus": "PENDING",
+    "orderStatus": "CONFIRMED",
+    "cashTendered": null,
+    "changeDue": null,
+    "kitchenNotes": "urgent very fast",
+    "kotRecords": [
+      {
+        "kotNumber": "KOT-LBN-1011-1",
+        "printedAt": "2026-12-08T10:43:46.215Z",
+        "notes": "urgent very fast",
+        "addedBy": "shahana",
+        "items": [
+          {
+            "name": "chiken biriyani full",
+            "category": "Main Course",
+            "price": 110,
+            "quantity": 1,
+            "total": 110,
+            "notes": "",
+            "_id": "6b17df6209eb16e5d8e5d097"
+          }
+        ],
+        "_id": "6b17df6209eb16e5d8e5d096"
+      }
+    ],
+    "mergedIntoOrderId": null,
+    "mergedIntoOrderNumber": "",
+    "_id": "6b17df6109eb16e5d8e5d04f",
+    "transferHistory": [],
+    "mergedFromOrders": [],
+    "createdAt": "2026-12-08T10:43:46.276Z",
+    "updatedAt": "2026-12-08T10:43:46.276Z",
+    "__v": 0
+  }
+]
