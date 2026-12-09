@@ -7,6 +7,7 @@ import { PERMISSIONS } from '../config/permissions.js';
 import { logActivity } from '../models/ActivityLog.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
 import { normalizeUnit, roundStock } from '../utils/unitConversion.js';
+import { SOCKET_EVENTS, emitToTenant } from '../realtime/socketServer.js';
 
 const router = express.Router();
 
@@ -515,6 +516,14 @@ router.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res
         metadata: { category: newProduct.category, price: newProduct.price },
       });
 
+      emitToTenant(productTenantId, SOCKET_EVENTS.MENU_ITEM_CREATED, {
+        itemId: String(newProduct._id),
+        name: newProduct.name,
+        category: newProduct.category,
+        type: 'product',
+        isAvailable: newProduct.isAvailable !== false,
+      });
+
       return res.status(201).json({
         success: true,
         source: 'mongodb',
@@ -602,6 +611,14 @@ router.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res
       targetId: newProduct._id,
       targetName: newProduct.name,
       metadata: { category: newProduct.category, price: newProduct.price },
+    });
+
+    emitToTenant(productTenantId, SOCKET_EVENTS.MENU_ITEM_CREATED, {
+      itemId: String(newProduct._id),
+      name: newProduct.name,
+      category: newProduct.category,
+      type: 'product',
+      isAvailable: newProduct.isAvailable !== false,
     });
 
     res.status(201).json({
@@ -838,6 +855,23 @@ router.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, res
           });
         }
 
+        const putTenantId = updatedProduct.tenantId || resolveProductTenantId(req);
+        emitToTenant(putTenantId, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+          itemId: String(updatedProduct._id),
+          name: updatedProduct.name,
+          category: updatedProduct.category,
+          type: 'product',
+          isAvailable: updatedProduct.isAvailable !== false,
+        });
+        if (isAvailable !== undefined || (stockQuantity !== undefined && updatedProduct.trackStock)) {
+          emitToTenant(putTenantId, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+            itemId: String(updatedProduct._id),
+            name: updatedProduct.name,
+            type: 'product',
+            isAvailable: updatedProduct.isAvailable !== false,
+          });
+        }
+
         return res.status(200).json({
           success: true,
           source: 'mongodb',
@@ -940,6 +974,23 @@ router.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, res
       });
     }
 
+    const memPutTenant = memoryProducts[productIndex].tenantId || resolveProductTenantId(req);
+    emitToTenant(memPutTenant, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+      itemId: String(memoryProducts[productIndex]._id || id),
+      name: memoryProducts[productIndex].name,
+      category: memoryProducts[productIndex].category,
+      type: 'product',
+      isAvailable: memoryProducts[productIndex].isAvailable !== false,
+    });
+    if (isAvailable !== undefined || stockQuantity !== undefined) {
+      emitToTenant(memPutTenant, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+        itemId: String(memoryProducts[productIndex]._id || id),
+        name: memoryProducts[productIndex].name,
+        type: 'product',
+        isAvailable: memoryProducts[productIndex].isAvailable !== false,
+      });
+    }
+
     res.status(200).json({
       success: true,
       source: 'memory-fallback',
@@ -974,6 +1025,21 @@ router.delete('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, 
         targetName: deleted.name,
       });
 
+      const delTenant = deleted.tenantId || tenantFilter.tenantId || resolveProductTenantId(req);
+      emitToTenant(delTenant, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+        itemId: String(deleted._id),
+        name: deleted.name,
+        type: 'product',
+        deleted: true,
+      });
+      emitToTenant(delTenant, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+        itemId: String(deleted._id),
+        name: deleted.name,
+        type: 'product',
+        isAvailable: false,
+        deleted: true,
+      });
+
       return res.status(200).json({
         success: true,
         message: `Product "${deleted.name}" deleted successfully.`,
@@ -985,6 +1051,20 @@ router.delete('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, 
     const idx = memoryProducts.findIndex((p) => String(p._id) === String(id) || String(p.id) === String(id));
     if (idx !== -1) {
       const removed = memoryProducts.splice(idx, 1)[0];
+      const memDelTenant = removed.tenantId || tenantFilter.tenantId || resolveProductTenantId(req);
+      emitToTenant(memDelTenant, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+        itemId: String(id),
+        name: removed.name,
+        type: 'product',
+        deleted: true,
+      });
+      emitToTenant(memDelTenant, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+        itemId: String(id),
+        name: removed.name,
+        type: 'product',
+        isAvailable: false,
+        deleted: true,
+      });
       return res.status(200).json({
         success: true,
         message: `Product "${removed.name}" deleted successfully.`,
@@ -1113,6 +1193,23 @@ router.post('/:id/adjust-stock', requirePermission(PERMISSIONS.STOCK_MANAGE), as
         metadata: { adjustmentType, quantity: movementDelta, previousStock: prevStock, newStock, reason: noteReason },
       });
 
+      const stockTenant = product.tenantId || tenantFilter.tenantId || resolveProductTenantId(req);
+      emitToTenant(stockTenant, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+        itemId: String(product._id),
+        name: product.name,
+        stockQuantity: product.stockQuantity,
+        isAvailable: product.isAvailable !== false,
+        type: 'product',
+      });
+      if (product.trackStock && (newStock === 0 || prevStock === 0)) {
+        emitToTenant(stockTenant, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+          itemId: String(product._id),
+          name: product.name,
+          isAvailable: product.isAvailable !== false,
+          type: 'product',
+        });
+      }
+
       return res.status(200).json({
         success: true,
         source: 'mongodb',
@@ -1166,6 +1263,23 @@ router.post('/:id/adjust-stock', requirePermission(PERMISSIONS.STOCK_MANAGE), as
       metadata: { adjustmentType, quantity: movementDelta, previousStock: prevStock, newStock, reason: noteReason },
     });
 
+    const memStockTenant = product.tenantId || resolveProductTenantId(req);
+    emitToTenant(memStockTenant, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+      itemId: String(product._id || id),
+      name: product.name,
+      stockQuantity: product.stockQuantity,
+      isAvailable: product.isAvailable !== false,
+      type: 'product',
+    });
+    if (product.trackStock && (newStock === 0 || prevStock === 0)) {
+      emitToTenant(memStockTenant, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+        itemId: String(product._id || id),
+        name: product.name,
+        isAvailable: product.isAvailable !== false,
+        type: 'product',
+      });
+    }
+
     return res.status(200).json({
       success: true,
       source: 'memory-fallback',
@@ -1198,6 +1312,20 @@ router.patch('/:id/toggle-availability', requirePermission(PERMISSIONS.PRODUCTS_
           metadata: { isAvailable: product.isAvailable },
         });
 
+        const togTenant = product.tenantId || tenantFilter.tenantId || resolveProductTenantId(req);
+        emitToTenant(togTenant, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+          itemId: String(product._id),
+          name: product.name,
+          type: 'product',
+          isAvailable: product.isAvailable !== false,
+        });
+        emitToTenant(togTenant, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+          itemId: String(product._id),
+          name: product.name,
+          type: 'product',
+          isAvailable: product.isAvailable !== false,
+        });
+
         return res.status(200).json({
           success: true,
           source: 'mongodb',
@@ -1226,6 +1354,20 @@ router.patch('/:id/toggle-availability', requirePermission(PERMISSIONS.PRODUCTS_
       targetId: id,
       targetName: product.name,
       metadata: { isAvailable: product.isAvailable },
+    });
+
+    const memTogTenant = product.tenantId || resolveProductTenantId(req);
+    emitToTenant(memTogTenant, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+      itemId: String(product._id || id),
+      name: product.name,
+      type: 'product',
+      isAvailable: product.isAvailable !== false,
+    });
+    emitToTenant(memTogTenant, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+      itemId: String(product._id || id),
+      name: product.name,
+      type: 'product',
+      isAvailable: product.isAvailable !== false,
     });
 
     res.status(200).json({

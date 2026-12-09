@@ -414,15 +414,36 @@ router.get('/reports', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin
   try {
     const { type = 'daily_sales', startDate, endDate, cashier, paymentMethod } = req.query;
 
+    const userTenant = req.user?.tenantId;
+    const isSuperAdmin = req.user?.role === 'superadmin';
+    const requestedShop = req.query.shopId;
+    const effectiveTenant = isSuperAdmin ? (requestedShop || null) : (userTenant || req.tenantId || null);
+
+    if (!isSuperAdmin && (!effectiveTenant || effectiveTenant === 'all')) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. Tenant context is required to access reports.',
+      });
+    }
+
+    const scopedTenantId = effectiveTenant && effectiveTenant !== 'all' ? effectiveTenant : null;
+    const tenantFilter = scopedTenantId ? { tenantId: scopedTenantId } : {};
+
     let orders = [];
     let expenses = [];
 
     if (mongoose.connection.readyState === 1) {
-      orders = await Order.find().sort({ createdAt: -1 });
-      expenses = await Expense.find();
+      await tenantStorage.run({ tenantId: scopedTenantId, user: req.user }, async () => {
+        orders = await Order.find(tenantFilter).sort({ createdAt: -1 });
+        expenses = await Expense.find(tenantFilter);
+      });
     } else {
-      orders = [...memoryOrders];
-      expenses = [...memoryExpenses];
+      orders = (memoryOrders || []).filter(
+        (o) => !scopedTenantId || String(o.tenantId || '') === String(scopedTenantId)
+      );
+      expenses = (memoryExpenses || []).filter(
+        (e) => !scopedTenantId || String(e.tenantId || '') === String(scopedTenantId)
+      );
     }
 
     // Filter by Date Range if provided
@@ -1453,14 +1474,35 @@ router.post('/orders/:id/cancel', verifyManager, checkPermission('canApproveRefu
 // =========================================================================
 router.get('/notifications', verifyManager, async (req, res, next) => {
   try {
+    const userTenant = req.user?.tenantId;
+    const isSuperAdmin = req.user?.role === 'superadmin';
+    const requestedShop = req.query.shopId;
+    const effectiveTenant = isSuperAdmin ? (requestedShop || null) : (userTenant || req.tenantId || null);
+
+    if (!isSuperAdmin && (!effectiveTenant || effectiveTenant === 'all')) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden. Tenant context is required to access notifications.',
+      });
+    }
+
+    const scopedTenantId = effectiveTenant && effectiveTenant !== 'all' ? effectiveTenant : null;
+    const tenantFilter = scopedTenantId ? { tenantId: scopedTenantId } : {};
+
     let products = [];
     let orders = [];
     if (mongoose.connection.readyState === 1) {
-      products = await Product.find();
-      orders = await Order.find().sort({ createdAt: -1 }).limit(50);
+      await tenantStorage.run({ tenantId: scopedTenantId, user: req.user }, async () => {
+        products = await Product.find(tenantFilter);
+        orders = await Order.find(tenantFilter).sort({ createdAt: -1 }).limit(50);
+      });
     } else {
-      products = [...memoryProducts];
-      orders = [...memoryOrders];
+      products = (memoryProducts || []).filter(
+        (p) => !scopedTenantId || String(p.tenantId || '') === String(scopedTenantId)
+      );
+      orders = (memoryOrders || []).filter(
+        (o) => !scopedTenantId || String(o.tenantId || '') === String(scopedTenantId)
+      );
     }
 
     const notifications = [];

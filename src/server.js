@@ -1,10 +1,13 @@
 import express from 'express';
+import http from 'http';
 import cors from 'cors';
+import compression from 'compression';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { connectDB } from './config/db.js';
+import { initSocketServer } from './realtime/socketServer.js';
 import healthRoutes from './routes/healthRoutes.js';
 import productRoutes from './routes/productRoutes.js';
 import recipeRoutes from './routes/recipeRoutes.js';
@@ -20,6 +23,7 @@ import billingRoutes from './routes/billingRoutes.js';
 import supportRoutes from './routes/supportRoutes.js';
 import tableRoutes from './routes/tableRoutes.js';
 import { attachTenantScope } from './middleware/tenantMiddleware.js';
+import { requireProductionDatabase } from './middleware/dbSafetyMiddleware.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -38,14 +42,16 @@ const clientUrls = process.env.CLIENT_URL
   ? process.env.CLIENT_URL.split(',').map((u) => u.trim().replace(/\/$/, ''))
   : defaultOrigins;
 
-// Connect to MongoDB using MONGODB_URI (platform_master)
-initAdminAccount();
-connectDB().then(async () => {
-  await initAdminAccount();
-  console.log('[MULTI-TENANT] Platform Master initialized successfully.');
-});
-
 // Global Middleware
+app.use(
+  compression({
+    threshold: 1024,
+    filter: (req, res) => {
+      if (req.path?.startsWith('/socket.io')) return false;
+      return compression.filter(req, res);
+    },
+  })
+);
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -66,6 +72,7 @@ app.use(
   })
 );
 app.use(express.json({ limit: '10mb' }));
+app.use('/api', requireProductionDatabase);
 app.use(attachTenantScope);
 
 // API Root Index
@@ -112,6 +119,9 @@ if (fs.existsSync(frontendDist)) {
 app.use(notFoundHandler);
 app.use(errorHandler);
 
+const httpServer = http.createServer(app);
+initSocketServer(httpServer);
+
 // Start Server (only if executed directly, e.g. node src/server.js, not when imported by test suites)
 const isDirectExecution =
   process.argv[1] &&
@@ -119,21 +129,32 @@ const isDirectExecution =
     fileURLToPath(import.meta.url) === path.resolve(process.argv[1]));
 
 if (isDirectExecution) {
-  const server = app.listen(PORT, () => {
-    console.log(`POS Platform backend running on http://localhost:${PORT}`);
-  });
-
-  server.on('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
-      const fallbackPort = Number(PORT) + 1;
-      console.warn(`[WARN] Port ${PORT} is occupied or reserved by OS. Falling back to port ${fallbackPort}...`);
-      app.listen(fallbackPort, () => {
-        console.log(`POS Platform backend running on http://localhost:${fallbackPort}`);
-      });
-    } else {
-      console.error('Server error:', err);
+  const startServer = async () => {
+    const dbConnected = await connectDB();
+    if (dbConnected) {
+      await initAdminAccount();
+      console.log('[MULTI-TENANT] Platform Master initialized successfully.');
     }
-  });
+
+    httpServer.listen(PORT, () => {
+      console.log(`POS Platform backend + Socket.IO running on http://localhost:${PORT}`);
+    });
+
+    httpServer.on('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        const fallbackPort = Number(PORT) + 1;
+        console.warn(`[WARN] Port ${PORT} is occupied or reserved by OS. Falling back to port ${fallbackPort}...`);
+        httpServer.listen(fallbackPort, () => {
+          console.log(`POS Platform backend + Socket.IO running on http://localhost:${fallbackPort}`);
+        });
+      } else {
+        console.error('Server error:', err);
+      }
+    });
+  };
+
+  startServer();
 }
 
+export { httpServer };
 export default app;

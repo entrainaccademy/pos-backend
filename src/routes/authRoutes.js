@@ -56,26 +56,26 @@ export function parseClientSession(req) {
   };
 }
 
+let adminInitCompleted = false;
+let adminInitPromise = null;
+
 /**
- * Initializes Platform Super Admin in platform_master.
- * Clean architecture: Does NOT seed demo stores or demo products.
+ * Initializes Platform Super Admin in platform_master once after MongoDB connects.
+ * Preserves existing administrator passwords and accounts.
  */
 export const initAdminAccount = async () => {
+  if (mongoose.connection.readyState !== 1) return false;
+  if (adminInitCompleted) return true;
+  if (adminInitPromise) return adminInitPromise;
+
   const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || 'superadmin@posplatform.com').toLowerCase().trim();
   const superAdminPassword = process.env.SUPER_ADMIN_INITIAL_PASSWORD || 'PlatformMaster@2026';
 
-  try {
-    const hashedSuperAdminPassword = await bcrypt.hash(superAdminPassword, 10);
-
-    const superMem = memoryUsers.find((u) => u.email === superAdminEmail || u.role === 'superadmin');
-    if (superMem) {
-      superMem.email = superAdminEmail;
-      superMem.password = hashedSuperAdminPassword;
-    }
-
-    if (mongoose.connection.readyState === 1) {
-      const existingSuperAdmin = await MasterUser.findOne({ email: superAdminEmail });
+  adminInitPromise = (async () => {
+    try {
+      const existingSuperAdmin = await MasterUser.findOne({ email: superAdminEmail }).select('_id email').lean();
       if (!existingSuperAdmin) {
+        const hashedSuperAdminPassword = await bcrypt.hash(superAdminPassword, 10);
         await MasterUser.create({
           name: 'Platform Super Admin',
           email: superAdminEmail,
@@ -89,20 +89,21 @@ export const initAdminAccount = async () => {
           permissions: Object.values(PERMISSIONS),
         });
         console.log(`[AUTH] Platform Super Admin account initialized in platform_master for ${superAdminEmail}`);
-      } else {
-        const isMatch = await bcrypt.compare(superAdminPassword, existingSuperAdmin.password);
-        if (!isMatch) {
-          existingSuperAdmin.password = hashedSuperAdminPassword;
-          await existingSuperAdmin.save();
-        }
       }
 
       // Sync tenant users into platform_master MasterUser registry for fast discovery
       await syncTenantUsersToMaster();
+      adminInitCompleted = true;
+      return true;
+    } catch (err) {
+      console.warn('[AUTH] Super Admin account initialization note:', err.message);
+      return false;
+    } finally {
+      adminInitPromise = null;
     }
-  } catch (err) {
-    console.warn('[AUTH] Super Admin account initialization note:', err.message);
-  }
+  })();
+
+  return adminInitPromise;
 };
 
 /**
@@ -146,9 +147,7 @@ export const syncTenantUsersToMaster = async () => {
   }
 };
 
-mongoose.connection.on('connected', () => {
-  initAdminAccount();
-});
+// Note: initAdminAccount() is invoked explicitly by server.js after connectDB() succeeds.
 
 // POST /api/auth/pin-login - Quick counter manager unlock with 4-digit PIN
 router.post('/pin-login', async (req, res, next) => {

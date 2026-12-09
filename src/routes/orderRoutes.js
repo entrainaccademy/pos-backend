@@ -16,6 +16,12 @@ import {
   InsufficientStockError,
   InventoryValidationError,
 } from '../services/inventoryService.js';
+import {
+  SOCKET_EVENTS,
+  emitToTenant,
+  serializeRealtimeOrder,
+  serializeRealtimeTable,
+} from '../realtime/socketServer.js';
 
 const router = express.Router();
 
@@ -641,6 +647,22 @@ router.post('/', authenticateUser, async (req, res, next) => {
         memoryOrders.unshift(orderPlain);
         saveOrdersToDisk();
 
+        const rtPayload = serializeRealtimeOrder(orderPlain);
+        emitToTenant(orderTenantId, SOCKET_EVENTS.ORDER_CREATED, { order: rtPayload });
+        if (isDineInOrder || (Array.isArray(orderPlain.kotRecords) && orderPlain.kotRecords.length > 0)) {
+          emitToTenant(orderTenantId, SOCKET_EVENTS.KOT_CREATED, {
+            order: rtPayload,
+            kot: orderPlain.kotRecords?.[0] || null,
+          });
+        }
+        if (claimedTable) {
+          emitToTenant(
+            orderTenantId,
+            SOCKET_EVENTS.TABLE_STATUS_CHANGED,
+            serializeRealtimeTable(claimedTable, { orderId: rtPayload.orderId, orderNumber: rtPayload.orderNumber })
+          );
+        }
+
         return res.status(201).json({
           success: true,
           source: 'mongodb',
@@ -750,6 +772,24 @@ router.post('/', authenticateUser, async (req, res, next) => {
 
     memoryOrders.unshift(memoryOrder);
     saveOrdersToDisk();
+
+    const memRtPayload = serializeRealtimeOrder(memoryOrder);
+    emitToTenant(orderTenantId, SOCKET_EVENTS.ORDER_CREATED, { order: memRtPayload });
+    if (isMemDineIn || (Array.isArray(memoryOrder.kotRecords) && memoryOrder.kotRecords.length > 0)) {
+      emitToTenant(orderTenantId, SOCKET_EVENTS.KOT_CREATED, {
+        order: memRtPayload,
+        kot: memoryOrder.kotRecords?.[0] || null,
+      });
+    }
+    if (isMemDineIn && (memoryOrder.tableId || memoryOrder.tableNumber)) {
+      emitToTenant(orderTenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+        tableId: memoryOrder.tableId || null,
+        name: memoryOrder.tableNumber || '',
+        status: 'Occupied',
+        currentOrderId: memRtPayload.orderId,
+        currentOrderNumber: memRtPayload.orderNumber,
+      });
+    }
 
     res.status(201).json({
       success: true,
@@ -1039,6 +1079,21 @@ router.post('/:id/cancel', authenticateUser, async (req, res, next) => {
         if (idx !== -1) memoryOrders[idx] = plain;
         saveOrdersToDisk();
 
+        const cancelPayload = serializeRealtimeOrder(plain);
+        emitToTenant(tenantId, SOCKET_EVENTS.ORDER_CANCELLED, { order: cancelPayload });
+        if ((plain.kotRecords && plain.kotRecords.length > 0) || plain.serviceType === 'Dine in') {
+          emitToTenant(tenantId, SOCKET_EVENTS.KOT_CANCELLED, { order: cancelPayload });
+        }
+        if (plain.serviceType === 'Dine in') {
+          emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+            tableId: cancelPayload.tableId,
+            name: cancelPayload.tableNumber || '',
+            status: 'Available',
+            currentOrderId: null,
+            currentOrderNumber: '',
+          });
+        }
+
         return res.json({
           success: true,
           message: `Order ${order.orderNumber} cancelled and inventory restored.`,
@@ -1065,6 +1120,19 @@ router.post('/:id/cancel', authenticateUser, async (req, res, next) => {
     memOrder.paymentStatus = 'CANCELLED';
     memOrder.stockRestored = true;
     saveOrdersToDisk();
+
+    const memCancelPayload = serializeRealtimeOrder(memOrder);
+    emitToTenant(tenantId, SOCKET_EVENTS.ORDER_CANCELLED, { order: memCancelPayload });
+    if (memCancelPayload.serviceType === 'Dine in' || (memOrder.kotRecords?.length || 0) > 0) {
+      emitToTenant(tenantId, SOCKET_EVENTS.KOT_CANCELLED, { order: memCancelPayload });
+    }
+    if (memCancelPayload.serviceType === 'Dine in') {
+      emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+        tableId: memCancelPayload.tableId,
+        name: memCancelPayload.tableNumber || '',
+        status: 'Available',
+      });
+    }
 
     return res.json({
       success: true,
@@ -1144,6 +1212,18 @@ router.post('/:id/refund', authenticateUser, async (req, res, next) => {
         const plain = order.toObject ? order.toObject() : order;
         if (idx !== -1) memoryOrders[idx] = plain;
         saveOrdersToDisk();
+
+        const refundPayload = serializeRealtimeOrder(plain);
+        emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: refundPayload });
+        if (restoration.allItemsRefunded && plain.serviceType === 'Dine in') {
+          emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+            tableId: refundPayload.tableId,
+            name: refundPayload.tableNumber || '',
+            status: 'Available',
+            currentOrderId: null,
+            currentOrderNumber: '',
+          });
+        }
 
         return res.json({
           success: true,
@@ -1352,6 +1432,16 @@ router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
         if (idx !== -1) memoryOrders[idx] = plain;
         saveOrdersToDisk();
 
+        const addRtPayload = serializeRealtimeOrder(plain, { kotNumber: newKot.kotNumber });
+        emitToTenant(tenantId, SOCKET_EVENTS.KOT_CREATED, { order: addRtPayload, kot: newKot });
+        emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: addRtPayload });
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, {
+          tableId: addRtPayload.tableId,
+          name: addRtPayload.tableNumber || '',
+          currentOrderId: addRtPayload.orderId,
+          currentOrderNumber: addRtPayload.orderNumber,
+        });
+
         return res.status(200).json({
           success: true,
           message: `Added ${newSanitizedItems.length} item(s) to ${order.orderNumber} (${newKot.kotNumber}).`,
@@ -1399,6 +1489,16 @@ router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
     );
     memOrder.updatedAt = new Date().toISOString();
     saveOrdersToDisk();
+
+    const memAddPayload = serializeRealtimeOrder(memOrder, { kotNumber: newKot.kotNumber });
+    emitToTenant(tenantId, SOCKET_EVENTS.KOT_CREATED, { order: memAddPayload, kot: newKot });
+    emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: memAddPayload });
+    emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, {
+      tableId: memAddPayload.tableId,
+      name: memAddPayload.tableNumber || '',
+      currentOrderId: memAddPayload.orderId,
+      currentOrderNumber: memAddPayload.orderNumber,
+    });
 
     return res.status(200).json({
       success: true,
@@ -1469,6 +1569,22 @@ router.patch('/:id/status', authenticateUser, async (req, res, next) => {
         if (idx !== -1) memoryOrders[idx] = plain;
         saveOrdersToDisk();
 
+        const statusPayload = serializeRealtimeOrder(plain);
+        emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: statusPayload });
+        emitToTenant(tenantId, SOCKET_EVENTS.KOT_UPDATED, { order: statusPayload });
+        if (nextStatus === 'COMPLETED') {
+          emitToTenant(tenantId, SOCKET_EVENTS.ORDER_COMPLETED, { order: statusPayload });
+        } else if (nextStatus === 'BILLED' && plain.serviceType === 'Dine in') {
+          emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+            tableId: statusPayload.tableId,
+            name: statusPayload.tableNumber || '',
+            status: 'Reserved',
+            displayStatus: 'Billed',
+            currentOrderId: statusPayload.orderId,
+            currentOrderNumber: statusPayload.orderNumber,
+          });
+        }
+
         return res.status(200).json({
           success: true,
           message: `Order ${order.orderNumber} updated to ${nextStatus}.`,
@@ -1477,7 +1593,51 @@ router.patch('/:id/status', authenticateUser, async (req, res, next) => {
       });
     }
 
-    return res.status(503).json({ success: false, error: 'Database connection required.' });
+    const memOrder = memoryOrders.find(
+      (o) => (String(o._id) === String(id) || o.orderNumber === id) && (!o.tenantId || o.tenantId === tenantId)
+    );
+    if (!memOrder) {
+      return res.status(404).json({ success: false, error: 'Order not found.' });
+    }
+    if (['CANCELLED', 'REFUNDED'].includes(memOrder.orderStatus)) {
+      return res.status(400).json({ success: false, error: 'Cannot change status of a cancelled or refunded order.' });
+    }
+    if (nextStatus === 'COMPLETED' && memOrder.paymentStatus !== 'PAID') {
+      return res.status(400).json({
+        success: false,
+        error: 'Complete payment checkout before marking order as COMPLETED.',
+      });
+    }
+
+    memOrder.orderStatus = nextStatus;
+    if (nextStatus === 'BILLED' && !memOrder.billNumber) {
+      memOrder.billNumber = `BILL-${memOrder.orderNumber}`;
+    }
+    memOrder.updatedAt = new Date().toISOString();
+    saveOrdersToDisk();
+
+    const memStatusPayload = serializeRealtimeOrder(memOrder);
+    emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: memStatusPayload });
+    emitToTenant(tenantId, SOCKET_EVENTS.KOT_UPDATED, { order: memStatusPayload });
+    if (nextStatus === 'COMPLETED') {
+      emitToTenant(tenantId, SOCKET_EVENTS.ORDER_COMPLETED, { order: memStatusPayload });
+    } else if (nextStatus === 'BILLED' && memOrder.serviceType === 'Dine in') {
+      emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+        tableId: memStatusPayload.tableId,
+        name: memStatusPayload.tableNumber || '',
+        status: 'Reserved',
+        displayStatus: 'Billed',
+        currentOrderId: memStatusPayload.orderId,
+        currentOrderNumber: memStatusPayload.orderNumber,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      source: 'memory-fallback',
+      message: `Order ${memOrder.orderNumber} updated to ${nextStatus}.`,
+      data: memOrder,
+    });
   } catch (error) {
     next(error);
   }
@@ -1635,6 +1795,20 @@ router.post('/merge', authenticateUser, async (req, res, next) => {
         if (tgtIdx !== -1) memoryOrders[tgtIdx] = tgtPlain;
         saveOrdersToDisk();
 
+        const mergedPayload = serializeRealtimeOrder(tgtPlain);
+        emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: mergedPayload });
+        for (const src of sourceOrders) {
+          emitToTenant(tenantId, SOCKET_EVENTS.ORDER_CANCELLED, {
+            order: serializeRealtimeOrder(src),
+            mergedIntoOrderNumber: tgtPlain.orderNumber,
+          });
+        }
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+          tableId: mergedPayload.tableId,
+          name: mergedPayload.tableNumber || '',
+          status: 'Occupied',
+        });
+
         return res.status(200).json({
           success: true,
           message: `Merged ${sourceOrders.map((s) => s.orderNumber).join(', ')} into ${targetOrder.orderNumber}.`,
@@ -1753,6 +1927,33 @@ router.post('/:id/settle', authenticateUser, async (req, res, next) => {
         if (idx !== -1) memoryOrders[idx] = plain;
         saveOrdersToDisk();
 
+        const settlePayload = serializeRealtimeOrder(plain);
+        if (generateBillOnly) {
+          emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: settlePayload });
+          if (plain.serviceType === 'Dine in') {
+            emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+              tableId: settlePayload.tableId,
+              name: settlePayload.tableNumber || '',
+              status: 'Reserved',
+              displayStatus: 'Billed',
+              currentOrderId: settlePayload.orderId,
+              currentOrderNumber: settlePayload.orderNumber,
+            });
+          }
+        } else {
+          emitToTenant(tenantId, SOCKET_EVENTS.ORDER_COMPLETED, { order: settlePayload });
+          emitToTenant(tenantId, SOCKET_EVENTS.KOT_UPDATED, { order: settlePayload });
+          if (plain.serviceType === 'Dine in') {
+            emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+              tableId: settlePayload.tableId,
+              name: settlePayload.tableNumber || '',
+              status: 'Available',
+              currentOrderId: null,
+              currentOrderNumber: '',
+            });
+          }
+        }
+
         return res.status(200).json({
           success: true,
           message: generateBillOnly
@@ -1774,6 +1975,29 @@ router.post('/:id/settle', authenticateUser, async (req, res, next) => {
       memOrder.orderStatus = 'COMPLETED';
     }
     saveOrdersToDisk();
+
+    const memSettlePayload = serializeRealtimeOrder(memOrder);
+    if (generateBillOnly) {
+      emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: memSettlePayload });
+      if (memOrder.serviceType === 'Dine in') {
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+          tableId: memSettlePayload.tableId,
+          name: memSettlePayload.tableNumber || '',
+          status: 'Reserved',
+          displayStatus: 'Billed',
+        });
+      }
+    } else {
+      emitToTenant(tenantId, SOCKET_EVENTS.ORDER_COMPLETED, { order: memSettlePayload });
+      emitToTenant(tenantId, SOCKET_EVENTS.KOT_UPDATED, { order: memSettlePayload });
+      if (memOrder.serviceType === 'Dine in') {
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+          tableId: memSettlePayload.tableId,
+          name: memSettlePayload.tableNumber || '',
+          status: 'Available',
+        });
+      }
+    }
 
     return res.status(200).json({
       success: true,

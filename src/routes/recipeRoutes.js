@@ -17,6 +17,7 @@ import {
   normalizeUnit,
   roundStock,
 } from '../utils/unitConversion.js';
+import { SOCKET_EVENTS, emitToTenant } from '../realtime/socketServer.js';
 
 const router = express.Router();
 
@@ -358,10 +359,17 @@ router.post(
             createdBy: req.user?.name || req.user?.email || 'Admin',
           });
 
+          const enrichedCreated = enrichRecipeWithInventory(created.toObject(), prodMap);
+          emitToTenant(tenantId, SOCKET_EVENTS.MENU_ITEM_CREATED, {
+            itemId: String(created._id),
+            name: created.dishName,
+            type: 'recipe',
+            isAvailable: created.status === 'Active',
+          });
           return res.status(201).json({
             success: true,
             message: `Recipe "${created.dishName}" created and saved to database.`,
-            recipe: enrichRecipeWithInventory(created.toObject(), prodMap),
+            recipe: enrichedCreated,
           });
         });
       }
@@ -401,6 +409,12 @@ router.post(
       };
       memoryRecipes.unshift(memDoc);
       saveRecipesToDisk();
+      emitToTenant(tenantId, SOCKET_EVENTS.MENU_ITEM_CREATED, {
+        itemId: String(memDoc._id),
+        name: memDoc.dishName,
+        type: 'recipe',
+        isAvailable: memDoc.status === 'Active',
+      });
       return res.status(201).json({
         success: true,
         message: `Recipe "${memDoc.dishName}" saved.`,
@@ -495,6 +509,20 @@ router.put(
           }
 
           await existing.save();
+          emitToTenant(tenantId, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+            itemId: String(existing._id),
+            name: existing.dishName,
+            type: 'recipe',
+            isAvailable: existing.status === 'Active',
+          });
+          if (status !== undefined) {
+            emitToTenant(tenantId, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+              itemId: String(existing._id),
+              name: existing.dishName,
+              type: 'recipe',
+              isAvailable: existing.status === 'Active',
+            });
+          }
           return res.json({
             success: true,
             message: `Recipe "${existing.dishName}" updated.`,
@@ -530,6 +558,20 @@ router.put(
         calculatedCost,
       };
       saveRecipesToDisk();
+      emitToTenant(tenantId, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+        itemId: String(memoryRecipes[idx]._id),
+        name: memoryRecipes[idx].dishName,
+        type: 'recipe',
+        isAvailable: memoryRecipes[idx].status === 'Active',
+      });
+      if (status !== undefined) {
+        emitToTenant(tenantId, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+          itemId: String(memoryRecipes[idx]._id),
+          name: memoryRecipes[idx].dishName,
+          type: 'recipe',
+          isAvailable: memoryRecipes[idx].status === 'Active',
+        });
+      }
 
       return res.json({
         success: true,
@@ -575,6 +617,18 @@ router.patch(
                 ? 'Inactive'
                 : 'Active';
           await existing.save();
+          emitToTenant(tenantId, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+            itemId: String(existing._id),
+            name: existing.dishName,
+            type: 'recipe',
+            isAvailable: existing.status === 'Active',
+          });
+          emitToTenant(tenantId, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+            itemId: String(existing._id),
+            name: existing.dishName,
+            type: 'recipe',
+            isAvailable: existing.status === 'Active',
+          });
 
           const prodMap = await getTenantInventoryMap(tenantId, true);
           return res.json({
@@ -598,6 +652,18 @@ router.patch(
             : 'Active';
       memoryRecipes[idx].status = nextStatus;
       saveRecipesToDisk();
+      emitToTenant(tenantId, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+        itemId: String(memoryRecipes[idx]._id),
+        name: memoryRecipes[idx].dishName,
+        type: 'recipe',
+        isAvailable: nextStatus === 'Active',
+      });
+      emitToTenant(tenantId, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+        itemId: String(memoryRecipes[idx]._id),
+        name: memoryRecipes[idx].dishName,
+        type: 'recipe',
+        isAvailable: nextStatus === 'Active',
+      });
 
       const prodMap = await getTenantInventoryMap(tenantId, false);
       return res.json({
@@ -631,6 +697,19 @@ router.delete(
         return await runInTenantScope(tenantId, async () => {
           const deleted = await Recipe.findOneAndDelete({ _id: id, tenantId });
           if (!deleted) return res.status(404).json({ success: false, error: 'Recipe not found' });
+          emitToTenant(tenantId, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+            itemId: String(deleted._id),
+            name: deleted.dishName,
+            type: 'recipe',
+            deleted: true,
+          });
+          emitToTenant(tenantId, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+            itemId: String(deleted._id),
+            name: deleted.dishName,
+            type: 'recipe',
+            isAvailable: false,
+            deleted: true,
+          });
           return res.json({
             success: true,
             message: `Recipe "${deleted.dishName}" deleted.`,
@@ -645,6 +724,19 @@ router.delete(
       if (idx === -1) return res.status(404).json({ success: false, error: 'Recipe not found' });
       const [removed] = memoryRecipes.splice(idx, 1);
       saveRecipesToDisk();
+      emitToTenant(tenantId, SOCKET_EVENTS.MENU_ITEM_UPDATED, {
+        itemId: String(id),
+        name: removed.dishName,
+        type: 'recipe',
+        deleted: true,
+      });
+      emitToTenant(tenantId, SOCKET_EVENTS.MENU_AVAILABILITY_CHANGED, {
+        itemId: String(id),
+        name: removed.dishName,
+        type: 'recipe',
+        isAvailable: false,
+        deleted: true,
+      });
 
       return res.json({
         success: true,

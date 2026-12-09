@@ -1,0 +1,243 @@
+import { Server } from 'socket.io';
+import mongoose from 'mongoose';
+import { decodeAuthToken, getLiveUser } from '../middleware/authMiddleware.js';
+import Shop, { memoryShops } from '../models/Shop.js';
+
+let ioInstance = null;
+
+export const SOCKET_EVENTS = {
+  // Order events
+  ORDER_CREATED: 'order:created',
+  ORDER_UPDATED: 'order:updated',
+  ORDER_CANCELLED: 'order:cancelled',
+  ORDER_COMPLETED: 'order:completed',
+  // KOT events
+  KOT_CREATED: 'kot:created',
+  KOT_UPDATED: 'kot:updated',
+  KOT_CANCELLED: 'kot:cancelled',
+  // Table events
+  TABLE_CREATED: 'table:created',
+  TABLE_UPDATED: 'table:updated',
+  TABLE_STATUS_CHANGED: 'table:statusChanged',
+  // Menu events
+  MENU_ITEM_CREATED: 'menu:itemCreated',
+  MENU_ITEM_UPDATED: 'menu:itemUpdated',
+  MENU_AVAILABILITY_CHANGED: 'menu:availabilityChanged',
+};
+
+export function getTenantRoomName(tenantId) {
+  const clean = String(tenantId || '').trim();
+  if (!clean) return null;
+  return `tenant:${clean}`;
+}
+
+function resolveAllowedOrigins() {
+  const defaultOrigins = ['http://localhost:5173', 'http://localhost:3000', 'http://localhost:5174'];
+  const clientUrls = process.env.CLIENT_URL
+    ? process.env.CLIENT_URL.split(',').map((u) => u.trim().replace(/\/$/, ''))
+    : defaultOrigins;
+
+  return (origin, callback) => {
+    if (!origin) return callback(null, true);
+    const cleanOrigin = origin.replace(/\/$/, '');
+    if (
+      clientUrls.includes('*') ||
+      clientUrls.includes(cleanOrigin) ||
+      cleanOrigin.endsWith('.vercel.app') ||
+      cleanOrigin.includes('localhost')
+    ) {
+      return callback(null, true);
+    }
+    return callback(new Error(`Origin ${origin} not allowed by Socket.IO CORS policy`), false);
+  };
+}
+
+function extractSocketToken(socket) {
+  const authToken = socket.handshake?.auth?.token;
+  if (typeof authToken === 'string' && authToken.trim()) {
+    return authToken.trim();
+  }
+  const header = socket.handshake?.headers?.authorization || socket.handshake?.headers?.Authorization;
+  if (typeof header === 'string' && header.startsWith('Bearer ')) {
+    return header.slice(7).trim();
+  }
+  return null;
+}
+
+export function initSocketServer(httpServer) {
+  if (!httpServer) return null;
+  if (ioInstance) {
+    return ioInstance;
+  }
+
+  ioInstance = new Server(httpServer, {
+    cors: {
+      origin: resolveAllowedOrigins(),
+      credentials: true,
+      methods: ['GET', 'POST'],
+    },
+    transports: ['websocket', 'polling'],
+    pingInterval: 25000,
+    pingTimeout: 20000,
+    allowEIO3: false,
+  });
+
+  // Strict server-side JWT + DB status + tenant room binding
+  ioInstance.use(async (socket, next) => {
+    try {
+      const rawToken = extractSocketToken(socket);
+      if (!rawToken) {
+        return next(new Error('Unauthorized: Authentication token required.'));
+      }
+
+      const decoded = decodeAuthToken({
+        headers: { authorization: rawToken.startsWith('Bearer ') ? rawToken : `Bearer ${rawToken}` },
+      });
+      if (!decoded) {
+        return next(new Error('Unauthorized: Invalid or expired authentication token.'));
+      }
+
+      const liveUser = await getLiveUser(decoded);
+      if (!liveUser) {
+        return next(new Error('Unauthorized: User session is no longer valid.'));
+      }
+      if (liveUser.status === 'inactive' || liveUser.status === 'pending_activation') {
+        return next(new Error('Forbidden: Account is not active.'));
+      }
+
+      const role = String(liveUser.role || '').toLowerCase();
+      if (role !== 'superadmin') {
+        if (!liveUser.tenantId) {
+          return next(new Error('Forbidden: Tenant identity is missing.'));
+        }
+        let shopDoc = null;
+        if (mongoose.connection.readyState === 1) {
+          shopDoc = await Shop.findOne({ shopId: liveUser.tenantId }).lean();
+        } else {
+          shopDoc = memoryShops.find((s) => s.shopId === liveUser.tenantId) || null;
+        }
+        if (shopDoc && shopDoc.status === 'inactive') {
+          return next(new Error('Forbidden: Shop has been deactivated.'));
+        }
+      }
+
+      socket.data.user = {
+        id: String(liveUser.id || liveUser._id || ''),
+        role,
+        tenantId: liveUser.tenantId ? String(liveUser.tenantId) : null,
+      };
+      return next();
+    } catch (err) {
+      return next(new Error(`Unauthorized: ${err.message || 'Authentication failed'}`));
+    }
+  });
+
+  ioInstance.on('connection', (socket) => {
+    const { id: userId, role, tenantId } = socket.data.user || {};
+
+    if (role === 'superadmin') {
+      socket.join('platform:superadmin');
+    } else if (tenantId) {
+      // Strictly join server-validated tenant room only
+      const room = getTenantRoomName(tenantId);
+      if (room) socket.join(room);
+    }
+
+    // Prevent any client attempt to join arbitrary rooms or switch tenants
+    const rejectArbitraryRoom = (evt) => {
+      socket.on(evt, () => {
+        socket.emit('realtime:error', {
+          code: 'FORBIDDEN_ROOM_JOIN',
+          message: 'Room membership is enforced strictly on the server.',
+        });
+      });
+    };
+    rejectArbitraryRoom('join');
+    rejectArbitraryRoom('joinRoom');
+    rejectArbitraryRoom('tenant:join');
+    rejectArbitraryRoom('subscribe');
+
+    socket.emit('realtime:ready', {
+      connected: true,
+      tenantId: tenantId || null,
+      role,
+      userId,
+      timestamp: Date.now(),
+    });
+
+    socket.on('disconnect', (reason) => {
+      // Lightweight trace for connection lifecycle monitoring
+      if (process.env.NODE_ENV !== 'test') {
+        console.log(`[SOCKET] Disconnected (${role}:${userId}) reason=${reason}`);
+      }
+    });
+  });
+
+  return ioInstance;
+}
+
+export function getIO() {
+  return ioInstance;
+}
+
+/**
+ * Emit a lightweight, sanitized event exclusively to the verified tenant room.
+ * Safe no-op when Socket.IO is not initialized (e.g., standalone unit imports).
+ */
+export function emitToTenant(tenantId, eventName, payload = {}) {
+  if (!ioInstance || !tenantId || !eventName) return false;
+  const room = getTenantRoomName(tenantId);
+  if (!room) return false;
+
+  ioInstance.to(room).emit(eventName, {
+    ...payload,
+    tenantId: String(tenantId),
+    emittedAt: payload.emittedAt || new Date().toISOString(),
+  });
+  return true;
+}
+
+/**
+ * Build a minimal, PII-free order/KOT sync payload safe for floor/kitchen/cashier screens.
+ */
+export function serializeRealtimeOrder(order, extra = {}) {
+  if (!order) return null;
+  const kotRecords = Array.isArray(order.kotRecords) ? order.kotRecords : [];
+  const latestKot = kotRecords.length > 0 ? kotRecords[kotRecords.length - 1] : null;
+  return {
+    orderId: String(order._id || order.id || ''),
+    orderNumber: order.orderNumber || '',
+    tenantId: String(order.tenantId || ''),
+    serviceType: order.serviceType || 'Dine in',
+    tableId: order.tableId ? String(order.tableId) : null,
+    tableNumber: order.tableNumber || null,
+    tableNames: Array.isArray(order.tableNames) ? order.tableNames : [],
+    orderStatus: order.orderStatus || 'CONFIRMED',
+    paymentStatus: order.paymentStatus || 'PENDING',
+    kotNumber: extra.kotNumber || latestKot?.kotNumber || null,
+    kotCount: kotRecords.length,
+    itemCount: Array.isArray(order.items)
+      ? order.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0)
+      : 0,
+    subtotal: Number(order.subtotal || 0),
+    total: Number(order.total || 0),
+    kitchenNotes: order.kitchenNotes || '',
+    updatedAt: order.updatedAt || order.createdAt || new Date().toISOString(),
+    ...extra,
+  };
+}
+
+export function serializeRealtimeTable(table, extra = {}) {
+  if (!table) return null;
+  return {
+    tableId: String(table._id || table.id || ''),
+    tenantId: String(table.tenantId || ''),
+    name: table.name || '',
+    status: table.status || 'Available',
+    capacity: Number(table.capacity || 4),
+    isActive: table.isActive !== false,
+    currentOrderId: table.currentOrderId ? String(table.currentOrderId) : null,
+    currentOrderNumber: table.currentOrderNumber || '',
+    ...extra,
+  };
+}

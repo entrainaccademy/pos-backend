@@ -6,6 +6,12 @@ import { memoryOrders } from './orderRoutes.js';
 import { verifyManager, verifyRoles, authenticateUser, decodeAuthToken } from '../middleware/authMiddleware.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
 import { logActivity } from '../models/ActivityLog.js';
+import {
+  SOCKET_EVENTS,
+  emitToTenant,
+  serializeRealtimeTable,
+  serializeRealtimeOrder,
+} from '../realtime/socketServer.js';
 
 const router = express.Router();
 
@@ -254,9 +260,12 @@ router.post('/', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), a
           targetName: cleanName,
         });
 
+        const createdData = { ...created.toObject(), id: String(created._id) };
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_CREATED, serializeRealtimeTable(createdData));
+
         return res.status(201).json({
           success: true,
-          data: { ...created.toObject(), id: String(created._id) },
+          data: createdData,
         });
       });
     }
@@ -284,6 +293,7 @@ router.post('/', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), a
       createdAt: new Date().toISOString(),
     };
     memoryTables.push(memCreated);
+    emitToTenant(tenantId, SOCKET_EVENTS.TABLE_CREATED, serializeRealtimeTable(memCreated));
     return res.status(201).json({ success: true, data: memCreated });
   } catch (error) {
     next(error);
@@ -485,6 +495,24 @@ router.post('/transfer', authenticateUser, async (req, res, next) => {
           { targetId: String(activeOrder._id), targetName: activeOrder.orderNumber }
         );
 
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+          tableId: String(sourceTbl._id),
+          name: sourceTbl.name,
+          status: 'Available',
+          currentOrderId: null,
+          currentOrderNumber: '',
+        });
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+          tableId: String(claimedDest._id),
+          name: claimedDest.name,
+          status: 'Occupied',
+          currentOrderId: String(activeOrder._id),
+          currentOrderNumber: activeOrder.orderNumber,
+        });
+        emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, {
+          order: serializeRealtimeOrder(plainOrder),
+        });
+
         return res.status(200).json({
           success: true,
           message: `Order ${activeOrder.orderNumber} transferred from ${sourceTbl.name} to ${claimedDest.name}.`,
@@ -630,10 +658,14 @@ router.post('/merge', authenticateUser, async (req, res, next) => {
           { targetId: String(primary._id), targetName: combinedNames.join(' + ') }
         );
 
+        const mergedPrimary = { ...primary.toObject(), id: String(primary._id) };
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, serializeRealtimeTable(mergedPrimary));
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, serializeRealtimeTable(mergedPrimary));
+
         return res.status(200).json({
           success: true,
           message: `Combined seating created: ${combinedNames.join(' + ')}.`,
-          data: { ...primary.toObject(), id: String(primary._id) },
+          data: mergedPrimary,
         });
       });
     }
@@ -706,10 +738,14 @@ router.post('/unmerge', authenticateUser, async (req, res, next) => {
           targetName: primaryDoc.name,
         });
 
+        const unmergedPrimary = { ...primaryDoc.toObject(), id: String(primaryDoc._id) };
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, serializeRealtimeTable(unmergedPrimary));
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, serializeRealtimeTable(unmergedPrimary));
+
         return res.status(200).json({
           success: true,
           message: `Tables unmerged around ${primaryDoc.name}.`,
-          data: { ...primaryDoc.toObject(), id: String(primaryDoc._id) },
+          data: unmergedPrimary,
         });
       });
     }
@@ -811,9 +847,15 @@ router.put('/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']),
           targetName: existing.name,
         });
 
+        const updatedTblData = { ...existing.toObject(), id: String(existing._id) };
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, serializeRealtimeTable(updatedTblData));
+        if (status !== undefined || isActive !== undefined) {
+          emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, serializeRealtimeTable(updatedTblData));
+        }
+
         return res.status(200).json({
           success: true,
-          data: { ...existing.toObject(), id: String(existing._id) },
+          data: updatedTblData,
         });
       });
     }
@@ -829,6 +871,10 @@ router.put('/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']),
     if (capacity !== undefined) memTbl.capacity = Math.max(1, Number(capacity) || 4);
     if (isActive !== undefined) memTbl.isActive = Boolean(isActive);
     if (status !== undefined && ['Available', 'Occupied', 'Reserved'].includes(status)) memTbl.status = status;
+    emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, serializeRealtimeTable(memTbl));
+    if (status !== undefined || isActive !== undefined) {
+      emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, serializeRealtimeTable(memTbl));
+    }
     return res.status(200).json({ success: true, data: memTbl });
   } catch (error) {
     next(error);
@@ -870,9 +916,13 @@ router.patch('/:id/toggle', verifyRoles(['manager', 'admin', 'shopadmin', 'super
         existing.isActive = !existing.isActive;
         await existing.save();
 
+        const toggledData = { ...existing.toObject(), id: String(existing._id) };
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, serializeRealtimeTable(toggledData));
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, serializeRealtimeTable(toggledData));
+
         return res.status(200).json({
           success: true,
-          data: { ...existing.toObject(), id: String(existing._id) },
+          data: toggledData,
         });
       });
     }
@@ -880,6 +930,8 @@ router.patch('/:id/toggle', verifyRoles(['manager', 'admin', 'shopadmin', 'super
     const memTbl = memoryTables.find((t) => String(t._id) === String(id) && String(t.tenantId) === String(tenantId));
     if (!memTbl) return res.status(404).json({ success: false, error: 'Table not found.' });
     memTbl.isActive = !memTbl.isActive;
+    emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, serializeRealtimeTable(memTbl));
+    emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, serializeRealtimeTable(memTbl));
     return res.status(200).json({ success: true, data: memTbl });
   } catch (error) {
     next(error);
@@ -924,6 +976,12 @@ router.delete('/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin'
           targetName: existing.name,
         });
 
+        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, {
+          tableId: String(existing._id),
+          name: existing.name,
+          deleted: true,
+        });
+
         return res.status(200).json({ success: true, message: `Table "${existing.name}" deleted.` });
       });
     }
@@ -934,6 +992,7 @@ router.delete('/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin'
       return res.status(400).json({ success: false, error: 'Cannot delete an occupied table.' });
     }
     memoryTables.splice(idx, 1);
+    emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, { tableId: String(id), deleted: true });
     return res.status(200).json({ success: true, message: 'Table deleted.' });
   } catch (error) {
     next(error);
