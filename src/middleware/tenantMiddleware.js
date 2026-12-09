@@ -1,27 +1,31 @@
-import mongoose from 'mongoose';
-import Shop, { memoryShops } from '../models/Shop.js';
 import { getTenantDbName, tenantStorage } from '../config/tenantDbManager.js';
-import { decodeAuthToken } from './authMiddleware.js';
+import { decodeAuthToken, resolveRequestAuthContext } from './authMiddleware.js';
 
 /**
  * Centralized Tenant Isolation Middleware
- * Enforces strict backend database isolation:
- * Sets req.tenantId, req.tenantDbName, and runs downstream requests
- * inside the tenantStorage AsyncLocalStorage context.
+ * Enforces strict backend database isolation and shares the verified
+ * request-scoped auth context with downstream authenticateUser / role guards.
  */
 export const attachTenantScope = async (req, res, next) => {
   try {
-    let user = req.user;
-    if (!user) {
-      const decoded = decodeAuthToken(req);
-      if (decoded) {
-        user = decoded;
-        req.user = decoded;
-      }
+    // Fast-path health check without touching database
+    if (req.path === '/api/health' || req.path === '/health') {
+      req.tenantId = null;
+      req.tenantDbName = 'platform_master';
+      req.tenantFilter = {};
+      return tenantStorage.run({ tenantId: null, user: null }, () => next());
     }
 
-    // 1. Unauthenticated or public requests
-    if (!user) {
+    const decoded = decodeAuthToken(req);
+
+    // 1. Unauthenticated requests (no Bearer token)
+    const rawAuth = req.headers?.authorization || req.headers?.Authorization;
+    const hasBearerHeader =
+      typeof rawAuth === 'string' &&
+      rawAuth.startsWith('Bearer ') &&
+      !['', 'null', 'undefined'].includes(rawAuth.slice(7).trim());
+
+    if (!decoded && !hasBearerHeader) {
       const explicitTenant = (req.headers['x-tenant-id'] || req.query.shopId || '').trim();
       const tenantId = explicitTenant || null;
       req.tenantId = tenantId;
@@ -31,8 +35,29 @@ export const attachTenantScope = async (req, res, next) => {
       return tenantStorage.run({ tenantId: req.tenantId, user: null }, () => next());
     }
 
-    // 2. Super Admin: Platform master scope (cross-tenant or optional shop-scoped query)
-    if (user.role === 'superadmin') {
+    // 2. Requests carrying Bearer credentials: resolve & enforce live user, session, and shop status once in parallel (1 RTT)
+    const ctx = await resolveRequestAuthContext(req);
+    const isPublicAuthRoute = /^\/(api\/)?auth\/(login|register-shop|forgot-password|reset-password|activate-account|pin-login)/i.test(
+      req.originalUrl || req.path || ''
+    );
+
+    if (!ctx.verified && ctx.authError && !isPublicAuthRoute) {
+      return res.status(ctx.authError.status || 401).json({
+        success: false,
+        error: ctx.authError.error || 'Authentication failed.',
+      });
+    }
+
+    // Only expose req.user when fully verified against live DB status, session, and passwordUpdatedAt
+    const activeUser = ctx.verified ? ctx.liveUser : null;
+    if (activeUser) {
+      req.user = activeUser;
+      req.admin = activeUser;
+    }
+
+    // 3. Super Admin: Platform master scope (cross-tenant or optional shop-scoped query)
+    const effectiveRole = activeUser?.role || ctx.decoded?.role;
+    if (effectiveRole === 'superadmin') {
       req.isSuperAdmin = true;
       const requestedTenant = (req.query.shopId || req.headers['x-tenant-id'] || '').trim();
       if (requestedTenant) {
@@ -45,13 +70,11 @@ export const attachTenantScope = async (req, res, next) => {
         req.tenantFilter = {};
       }
 
-      return tenantStorage.run({ tenantId: req.tenantId, user }, () => next());
+      return tenantStorage.run({ tenantId: req.tenantId, user: activeUser }, () => next());
     }
 
-    // 3. Tenant Users (Shop Admin, Manager, Cashier, Waiter, Kitchen, etc.)
-    // STRICT RULE: Strictly use req.user.tenantId from authenticated session.
-    // Client-supplied tenantId parameters are strictly ignored.
-    const userTenantId = user.tenantId;
+    // 4. Tenant Users: Strictly derive tenantId from verified session (never trust client headers)
+    const userTenantId = activeUser?.tenantId || ctx.liveUser?.tenantId || ctx.decoded?.tenantId;
     if (!userTenantId) {
       return res.status(403).json({
         success: false,
@@ -60,25 +83,14 @@ export const attachTenantScope = async (req, res, next) => {
     }
 
     req.tenantId = userTenantId;
-    req.tenantDbName = user.databaseName || getTenantDbName(userTenantId);
+    req.tenantDbName =
+      activeUser?.databaseName ||
+      ctx.shopDoc?.databaseName ||
+      ctx.decoded?.databaseName ||
+      getTenantDbName(userTenantId);
     req.tenantFilter = { tenantId: userTenantId };
 
-    // 4. Verify shop status: If shop is deactivated by platform admin, reject request
-    let shopRecord = null;
-    if (mongoose.connection.readyState === 1) {
-      shopRecord = await Shop.findOne({ shopId: userTenantId });
-    } else {
-      shopRecord = memoryShops.find((s) => s.shopId === userTenantId);
-    }
-
-    if (shopRecord && shopRecord.status === 'inactive') {
-      return res.status(403).json({
-        success: false,
-        error: `Access Denied. Shop [${shopRecord.name || userTenantId}] has been deactivated by platform administration.`,
-      });
-    }
-
-    return tenantStorage.run({ tenantId: req.tenantId, user }, () => next());
+    return tenantStorage.run({ tenantId: req.tenantId, user: activeUser }, () => next());
   } catch (error) {
     next(error);
   }

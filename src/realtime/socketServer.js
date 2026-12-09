@@ -1,7 +1,5 @@
 import { Server } from 'socket.io';
-import mongoose from 'mongoose';
-import { decodeAuthToken, getLiveUser } from '../middleware/authMiddleware.js';
-import Shop, { memoryShops } from '../models/Shop.js';
+import { decodeAuthToken, getLiveUser, findShopStatusRecord } from '../middleware/authMiddleware.js';
 
 let ioInstance = null;
 
@@ -105,17 +103,29 @@ export function initSocketServer(httpServer) {
         return next(new Error('Forbidden: Account is not active.'));
       }
 
+      if (decoded.sessionId && Array.isArray(liveUser.activeSessionIds)) {
+        if (!liveUser.activeSessionIds.includes(decoded.sessionId)) {
+          return next(new Error('Unauthorized: Session has been revoked.'));
+        }
+      }
+
+      if (liveUser.passwordUpdatedAt) {
+        const pwdUpdatedMs = new Date(liveUser.passwordUpdatedAt).getTime();
+        const invalidated =
+          decoded.pwdAt !== undefined
+            ? pwdUpdatedMs > Number(decoded.pwdAt)
+            : Boolean(decoded.iat && Math.floor(pwdUpdatedMs / 1000) > Number(decoded.iat));
+        if (invalidated) {
+          return next(new Error('Unauthorized: Session invalidated after password change.'));
+        }
+      }
+
       const role = String(liveUser.role || '').toLowerCase();
       if (role !== 'superadmin') {
         if (!liveUser.tenantId) {
           return next(new Error('Forbidden: Tenant identity is missing.'));
         }
-        let shopDoc = null;
-        if (mongoose.connection.readyState === 1) {
-          shopDoc = await Shop.findOne({ shopId: liveUser.tenantId }).lean();
-        } else {
-          shopDoc = memoryShops.find((s) => s.shopId === liveUser.tenantId) || null;
-        }
+        const shopDoc = await findShopStatusRecord(liveUser.tenantId);
         if (shopDoc && shopDoc.status === 'inactive') {
           return next(new Error('Forbidden: Shop has been deactivated.'));
         }
@@ -125,6 +135,7 @@ export function initSocketServer(httpServer) {
         id: String(liveUser.id || liveUser._id || ''),
         role,
         tenantId: liveUser.tenantId ? String(liveUser.tenantId) : null,
+        sessionId: decoded.sessionId || null,
       };
       return next();
     } catch (err) {
@@ -178,6 +189,56 @@ export function initSocketServer(httpServer) {
 
 export function getIO() {
   return ioInstance;
+}
+
+/**
+ * Disconnect active Socket.IO clients for a deactivated user or revoked session.
+ */
+export function disconnectUserSockets(userId, sessionId = null) {
+  if (!ioInstance || !userId) return 0;
+  const targetUserId = String(userId);
+  let disconnectedCount = 0;
+
+  for (const sock of ioInstance.sockets.sockets.values()) {
+    const u = sock.data?.user;
+    if (!u || String(u.id) !== targetUserId) continue;
+    if (sessionId && u.sessionId && String(u.sessionId) !== String(sessionId)) continue;
+    try {
+      sock.emit('realtime:error', {
+        code: sessionId ? 'SESSION_REVOKED' : 'ACCOUNT_REVOKED',
+        message: sessionId ? 'Session terminated.' : 'Account access has been revoked.',
+      });
+      sock.disconnect(true);
+      disconnectedCount++;
+    } catch {}
+  }
+  return disconnectedCount;
+}
+
+/**
+ * Disconnect all active Socket.IO clients in a deactivated shop's tenant room.
+ */
+export function disconnectTenantSockets(tenantId) {
+  if (!ioInstance || !tenantId) return 0;
+  const room = getTenantRoomName(tenantId);
+  if (!room) return 0;
+  let disconnectedCount = 0;
+  const roomSet = ioInstance.sockets.adapter.rooms.get(room);
+  if (!roomSet) return 0;
+
+  for (const socketId of [...roomSet]) {
+    const sock = ioInstance.sockets.sockets.get(socketId);
+    if (!sock) continue;
+    try {
+      sock.emit('realtime:error', {
+        code: 'SHOP_DEACTIVATED',
+        message: 'Shop access has been deactivated.',
+      });
+      sock.disconnect(true);
+      disconnectedCount++;
+    } catch {}
+  }
+  return disconnectedCount;
 }
 
 /**

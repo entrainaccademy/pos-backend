@@ -7,6 +7,7 @@ import User, { MasterUser, memoryUsers } from '../models/User.js';
 import { getTenantDb, getTenantDbName, provisionTenantDatabase } from '../config/tenantDbManager.js';
 import { authenticateUser } from '../middleware/authMiddleware.js';
 import { requireSuperAdmin } from '../middleware/tenantMiddleware.js';
+import { disconnectTenantSockets } from '../realtime/socketServer.js';
 import { logActivity } from '../models/ActivityLog.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import {
@@ -703,6 +704,10 @@ router.patch('/shops/:id/status', async (req, res, next) => {
       // Also update shop status in MasterUser
       await MasterUser.updateMany({ tenantId: shop.shopId }, { $set: { status } }).catch(() => {});
 
+      if (status === 'inactive') {
+        disconnectTenantSockets(shop.shopId);
+      }
+
       await logActivity(
         req,
         status === 'active' ? 'SHOP_ACTIVATED' : 'SHOP_DEACTIVATED',
@@ -721,6 +726,9 @@ router.patch('/shops/:id/status', async (req, res, next) => {
       if (!shop) return res.status(404).json({ success: false, error: 'Shop not found in memory.' });
 
       shop.status = status;
+      if (status === 'inactive') {
+        disconnectTenantSockets(shop.shopId);
+      }
       return res.status(200).json({
         success: true,
         message: `Shop [${shop.name}] status updated to ${status}.`,

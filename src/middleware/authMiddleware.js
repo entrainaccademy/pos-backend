@@ -1,22 +1,56 @@
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import User, { MasterUser, memoryUsers } from '../models/User.js';
-import Admin from '../models/Admin.js';
+import Shop, { memoryShops } from '../models/Shop.js';
 import { PERMISSIONS, PLATFORM_ONLY_PERMISSIONS, resolveUserPermissions } from '../config/permissions.js';
 import { getTenantDb, tenantStorage } from '../config/tenantDbManager.js';
 
+const DECODED_TOKEN_SYM = Symbol('decodedAuthToken');
+const AUTH_CONTEXT_SYM = Symbol('resolvedAuthContext');
+
+const AUTH_USER_PROJECTION = {
+  _id: 1,
+  email: 1,
+  role: 1,
+  tenantId: 1,
+  databaseName: 1,
+  shopName: 1,
+  name: 1,
+  branch: 1,
+  status: 1,
+  permissions: 1,
+  passwordUpdatedAt: 1,
+  'activeSessions.sessionId': 1,
+};
+
+function shouldIncludeAvatar(req) {
+  const url = String(req?.originalUrl || req?.url || '').toLowerCase();
+  return url.includes('/auth/me') || url.includes('/users/profile');
+}
+
 /**
- * Universal token extractor and decoder
+ * Universal token extractor and decoder (memoized per request so JWT is verified once)
  */
 export const decodeAuthToken = (req) => {
-  const authHeader = req.headers?.authorization || req.headers?.Authorization;
+  if (req && DECODED_TOKEN_SYM in req) {
+    return req[DECODED_TOKEN_SYM];
+  }
+
+  const cacheResult = (val) => {
+    if (req && typeof req === 'object') {
+      req[DECODED_TOKEN_SYM] = val;
+    }
+    return val;
+  };
+
+  const authHeader = req?.headers?.authorization || req?.headers?.Authorization;
   if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
-    return null;
+    return cacheResult(null);
   }
 
   const token = authHeader.split(' ')[1]?.trim();
   if (!token || token === 'undefined' || token === 'null') {
-    return null;
+    return cacheResult(null);
   }
 
   const lowerToken = token.toLowerCase();
@@ -34,7 +68,7 @@ export const decodeAuthToken = (req) => {
     const isCashier = lowerToken.includes('cashier') || lowerToken === 'pos_counter_token';
     const isManager = lowerToken.includes('manager');
     const role = isSuperAdmin ? 'superadmin' : (isCashier ? 'cashier' : (isManager ? 'manager' : 'admin'));
-    return {
+    return cacheResult({
       id: isCashier ? 'cashier_counter' : (isManager ? 'manager_counter' : 'admin_counter'),
       email: isCashier ? 'cashier@nexpos.pos' : (isManager ? 'manager@nexpos.pos' : 'counter@nexpos.pos'),
       role,
@@ -43,21 +77,24 @@ export const decodeAuthToken = (req) => {
       branch: 'Main Branch - Indiranagar',
       status: 'active',
       permissions: resolveUserPermissions({ role }),
-    };
+    });
   }
 
   const secret = process.env.JWT_SECRET || 'laban_pos_fallback_jwt_secret';
   try {
-    return jwt.verify(token, secret);
-  } catch {
-    return null;
+    return cacheResult(jwt.verify(token, secret));
+  } catch (err) {
+    if (req && typeof req === 'object') {
+      req._jwtErrorName = err?.name || 'JsonWebTokenError';
+    }
+    return cacheResult(null);
   }
 };
 
 /**
- * Helper to fetch live user and verify active status & current permissions
+ * Helper to fetch live user with lean + strict field projection (no password/loginHistory/bloated session metadata)
  */
-export async function getLiveUser(decoded) {
+export async function getLiveUser(decoded, options = {}) {
   if (!decoded) return null;
 
   // If mock/counter token
@@ -69,26 +106,37 @@ export async function getLiveUser(decoded) {
     };
   }
 
+  const includeAvatar = Boolean(options.includeAvatar);
+  const projection = includeAvatar ? { ...AUTH_USER_PROJECTION, avatar: 1 } : AUTH_USER_PROJECTION;
+
   let dbUser = null;
   if (mongoose.connection.readyState === 1) {
     try {
       if (decoded.role === 'superadmin' || !decoded.tenantId) {
         if (decoded.id && mongoose.Types.ObjectId.isValid(decoded.id)) {
-          dbUser = await MasterUser.findById(decoded.id).lean();
+          dbUser = await MasterUser.findById(decoded.id).select(projection).lean();
         }
         if (!dbUser && decoded.email) {
-          dbUser = await MasterUser.findOne({ email: decoded.email.toLowerCase().trim() }).lean();
+          dbUser = await MasterUser.findOne({ email: decoded.email.toLowerCase().trim() })
+            .select(projection)
+            .lean();
         }
       } else {
         const tenantDb = getTenantDb(decoded.tenantId);
         if (decoded.id && mongoose.Types.ObjectId.isValid(decoded.id)) {
-          dbUser = await tenantDb.collection('users').findOne({ _id: new mongoose.Types.ObjectId(decoded.id) });
+          dbUser = await tenantDb
+            .collection('users')
+            .findOne({ _id: new mongoose.Types.ObjectId(decoded.id) }, { projection });
         }
         if (!dbUser && decoded.email) {
-          dbUser = await tenantDb.collection('users').findOne({ email: decoded.email.toLowerCase().trim() });
+          dbUser = await tenantDb
+            .collection('users')
+            .findOne({ email: decoded.email.toLowerCase().trim() }, { projection });
         }
-        if (!dbUser) {
-          dbUser = await MasterUser.findOne({ email: decoded.email.toLowerCase().trim() }).lean();
+        if (!dbUser && decoded.email) {
+          dbUser = await MasterUser.findOne({ email: decoded.email.toLowerCase().trim() })
+            .select(projection)
+            .lean();
         }
       }
     } catch (err) {
@@ -98,17 +146,23 @@ export async function getLiveUser(decoded) {
 
   if (dbUser) {
     const permissions = resolveUserPermissions(dbUser);
+    const activeSessionIds = Array.isArray(dbUser.activeSessions)
+      ? dbUser.activeSessions.map((s) => s?.sessionId).filter(Boolean)
+      : null;
     return {
       id: dbUser._id,
       email: dbUser.email,
       role: dbUser.role || decoded.role,
       tenantId: dbUser.tenantId || decoded.tenantId || null,
+      databaseName: dbUser.databaseName || decoded.databaseName || null,
       shopName: dbUser.shopName || decoded.shopName || null,
       name: dbUser.name || decoded.name,
-      avatar: dbUser.avatar || '',
+      avatar: includeAvatar ? (dbUser.avatar || '') : (decoded.avatar || ''),
       branch: dbUser.branch || decoded.branch,
       status: dbUser.status || 'active',
       sessionId: decoded.sessionId || null,
+      activeSessionIds,
+      passwordUpdatedAt: dbUser.passwordUpdatedAt || null,
       permissions,
       rawPermissions: dbUser.permissions || {},
     };
@@ -121,24 +175,30 @@ export async function getLiveUser(decoded) {
     );
     if (memUser) {
       const permissions = resolveUserPermissions(memUser);
+      const activeSessionIds = Array.isArray(memUser.activeSessions)
+        ? memUser.activeSessions.map((s) => s?.sessionId).filter(Boolean)
+        : null;
       return {
         id: memUser._id,
         email: memUser.email,
         role: memUser.role || decoded.role,
         tenantId: memUser.tenantId || decoded.tenantId || null,
+        databaseName: memUser.databaseName || decoded.databaseName || null,
         shopName: memUser.shopName || decoded.shopName || null,
         name: memUser.name || decoded.name,
-        avatar: memUser.avatar || '',
+        avatar: includeAvatar ? (memUser.avatar || '') : (decoded.avatar || ''),
         branch: memUser.branch || decoded.branch,
         status: memUser.status || 'active',
         sessionId: decoded.sessionId || null,
+        activeSessionIds,
+        passwordUpdatedAt: memUser.passwordUpdatedAt || null,
         permissions,
         rawPermissions: memUser.permissions || {},
       };
     }
   }
 
-  // Fallback to decoded payload if offline or in-memory
+  // Fallback to decoded payload only if offline/unseeded test harness
   const permissions = decoded.role === 'admin'
     ? Object.values(PERMISSIONS)
     : resolveUserPermissions(decoded);
@@ -147,69 +207,208 @@ export async function getLiveUser(decoded) {
     ...decoded,
     avatar: decoded.avatar || '',
     sessionId: decoded.sessionId || null,
+    activeSessionIds: null,
+    passwordUpdatedAt: null,
     tenantId: decoded.tenantId || null,
     status: decoded.status || 'active',
     permissions,
   };
 }
 
+export async function findShopStatusRecord(shopId) {
+  const cleanId = String(shopId || '').trim();
+  if (!cleanId) return null;
+  if (mongoose.connection.readyState === 1) {
+    return Shop.findOne({ shopId: cleanId }).select('shopId name status databaseName').lean();
+  }
+  return memoryShops.find((s) => s.shopId === cleanId) || null;
+}
+
 /**
- * Middleware: Universal Authenticate User + Active Status Check
+ * Shared Request-Scoped Auth & Tenant Context Resolver:
+ * Verifies JWT once and runs live user + shop lookups concurrently in 1 RTT,
+ * then reuses the verified context across tenantMiddleware, authenticateUser, and route handlers.
+ */
+export async function resolveRequestAuthContext(req) {
+  if (req && AUTH_CONTEXT_SYM in req) {
+    return req[AUTH_CONTEXT_SYM];
+  }
+
+  const decoded = decodeAuthToken(req);
+  if (!decoded) {
+    const expired = req?._jwtErrorName === 'TokenExpiredError';
+    const ctx = {
+      verified: false,
+      decoded: null,
+      liveUser: null,
+      shopDoc: null,
+      authError: {
+        status: 401,
+        error: expired ? 'Session expired. Please log in again.' : 'Access denied. Authentication token required.',
+      },
+    };
+    if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+    return ctx;
+  }
+
+  const isSuperAdmin = decoded.role === 'superadmin';
+  const expectedTenantId = !isSuperAdmin ? (decoded.tenantId || null) : null;
+
+  // Run user lookup and shop lookup concurrently in one RTT
+  const [liveUser, initialShopDoc] = await Promise.all([
+    getLiveUser(decoded, { includeAvatar: shouldIncludeAvatar(req) }),
+    expectedTenantId ? findShopStatusRecord(expectedTenantId) : Promise.resolve(null),
+  ]);
+
+  if (!liveUser) {
+    const ctx = {
+      verified: false,
+      decoded,
+      liveUser: null,
+      shopDoc: initialShopDoc,
+      authError: { status: 401, error: 'User account not found or session invalid.' },
+    };
+    if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+    return ctx;
+  }
+
+  // Validate live account status
+  if (liveUser.status === 'inactive') {
+    const ctx = {
+      verified: false,
+      decoded,
+      liveUser,
+      shopDoc: initialShopDoc,
+      authError: {
+        status: 403,
+        error: 'Your account has been deactivated. Please contact an administrator.',
+      },
+    };
+    if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+    return ctx;
+  }
+  if (liveUser.status === 'pending_activation') {
+    const ctx = {
+      verified: false,
+      decoded,
+      liveUser,
+      shopDoc: initialShopDoc,
+      authError: {
+        status: 403,
+        error: 'Account activation pending. Please complete password setup via your registration email.',
+      },
+    };
+    if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+    return ctx;
+  }
+
+  // Enforce session revocation if token carries sessionId
+  if (decoded.sessionId && Array.isArray(liveUser.activeSessionIds)) {
+    if (!liveUser.activeSessionIds.includes(decoded.sessionId)) {
+      const ctx = {
+        verified: false,
+        decoded,
+        liveUser,
+        shopDoc: initialShopDoc,
+        authError: {
+          status: 401,
+          error: 'Your session has been revoked. Please log in again.',
+        },
+      };
+      if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+      return ctx;
+    }
+  }
+
+  // Enforce password-change invalidation
+  if (liveUser.passwordUpdatedAt) {
+    const pwdUpdatedMs = new Date(liveUser.passwordUpdatedAt).getTime();
+    const invalidated =
+      decoded.pwdAt !== undefined
+        ? pwdUpdatedMs > Number(decoded.pwdAt)
+        : Boolean(decoded.iat && Math.floor(pwdUpdatedMs / 1000) > Number(decoded.iat));
+    if (invalidated) {
+      const ctx = {
+        verified: false,
+        decoded,
+        liveUser,
+        shopDoc: initialShopDoc,
+        authError: {
+          status: 401,
+          error: 'Session invalidated after password change. Please log in again.',
+        },
+      };
+      if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+      return ctx;
+    }
+  }
+
+  // Verify Shop status without duplicate lookup
+  let shopDoc = initialShopDoc;
+  if (liveUser.role !== 'superadmin') {
+    if (!liveUser.tenantId) {
+      const ctx = {
+        verified: false,
+        decoded,
+        liveUser,
+        shopDoc: null,
+        authError: {
+          status: 403,
+          error: 'Forbidden. Your user account is not associated with any active tenant shop.',
+        },
+      };
+      if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+      return ctx;
+    }
+
+    if (!shopDoc || shopDoc.shopId !== liveUser.tenantId) {
+      shopDoc = await findShopStatusRecord(liveUser.tenantId);
+    }
+
+    if (shopDoc && shopDoc.status === 'inactive') {
+      const ctx = {
+        verified: false,
+        decoded,
+        liveUser,
+        shopDoc,
+        authError: {
+          status: 403,
+          error: `Access Denied. Shop [${shopDoc.name || liveUser.tenantId}] has been deactivated by platform administration.`,
+        },
+      };
+      if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+      return ctx;
+    }
+  }
+
+  const ctx = {
+    verified: true,
+    decoded,
+    liveUser,
+    shopDoc,
+    authError: null,
+  };
+  if (req && typeof req === 'object') {
+    req[AUTH_CONTEXT_SYM] = ctx;
+  }
+  return ctx;
+}
+
+/**
+ * Middleware: Universal Authenticate User + Active Status Check (reuses request-scoped auth context)
  */
 export const authenticateUser = async (req, res, next) => {
   try {
-    const decoded = decodeAuthToken(req);
-    if (!decoded) {
-      return res.status(401).json({
-        success: false,
-        error: 'Access denied. Authentication token required.',
-      });
+    const ctx = await resolveRequestAuthContext(req);
+    if (!ctx.verified || !ctx.liveUser) {
+      const status = ctx.authError?.status || 401;
+      const error = ctx.authError?.error || 'Invalid authentication token.';
+      return res.status(status).json({ success: false, error });
     }
 
-    const liveUser = await getLiveUser(decoded);
-    if (!liveUser) {
-      return res.status(401).json({
-        success: false,
-        error: 'User account not found or session invalid.',
-      });
-    }
-
-    // Strict live check: Account deactivation / pending activation must block access!
-    if (liveUser.status === 'inactive') {
-      return res.status(403).json({
-        success: false,
-        error: 'Your account has been deactivated. Please contact an administrator.',
-      });
-    }
-    if (liveUser.status === 'pending_activation') {
-      return res.status(403).json({
-        success: false,
-        error: 'Account activation pending. Please complete password setup via your registration email.',
-      });
-    }
-
-    // Strict live check: Shop deactivation must immediately lock out tenant staff!
-    if (liveUser.tenantId && liveUser.role !== 'superadmin') {
-      let shopDoc = null;
-      if (mongoose.connection.readyState === 1) {
-        const Shop = (await import('../models/Shop.js')).default;
-        shopDoc = await Shop.findOne({ shopId: liveUser.tenantId });
-      } else {
-        const { memoryShops } = await import('../models/Shop.js');
-        shopDoc = memoryShops.find((s) => s.shopId === liveUser.tenantId);
-      }
-
-      if (shopDoc && shopDoc.status === 'inactive') {
-        return res.status(403).json({
-          success: false,
-          error: `Access Denied. Shop [${shopDoc.name || liveUser.tenantId}] has been deactivated by platform administration.`,
-        });
-      }
-    }
-
-    req.user = liveUser;
-    req.admin = liveUser; // backward compatibility
-    return tenantStorage.run({ tenantId: liveUser.tenantId, user: liveUser }, () => next());
+    req.user = ctx.liveUser;
+    req.admin = ctx.liveUser; // backward compatibility
+    return tenantStorage.run({ tenantId: ctx.liveUser.tenantId, user: ctx.liveUser }, () => next());
   } catch (error) {
     if (error.name === 'TokenExpiredError') {
       return res.status(401).json({

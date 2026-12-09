@@ -7,6 +7,7 @@ import Shop, { memoryShops } from '../models/Shop.js';
 import Attendance, { memoryAttendance } from '../models/Attendance.js';
 import { getTenantDb, getTenantDbName, tenantStorage } from '../config/tenantDbManager.js';
 import { verifyManager, authenticateUser } from '../middleware/authMiddleware.js';
+import { disconnectUserSockets } from '../realtime/socketServer.js';
 import { PERMISSIONS, resolveUserPermissions } from '../config/permissions.js';
 import { logActivity } from '../models/ActivityLog.js';
 import { generateActivationToken, hashActivationToken, sendPasswordResetEmail } from '../services/emailService.js';
@@ -464,11 +465,16 @@ router.post('/login', async (req, res, next) => {
           : role === 'manager'
           ? 'Store Manager'
           : 'Staff'),
-      avatar: userRecord.avatar || '',
       branch: userRecord.branch || (role === 'superadmin' ? 'Global Operations' : 'Main Branch'),
       sessionId: session.sessionId,
+      pwdAt: userRecord.passwordUpdatedAt ? new Date(userRecord.passwordUpdatedAt).getTime() : 0,
       permissions: resolvedPermissions,
       rawPermissions: userRecord.permissions || {},
+    };
+
+    const userResponsePayload = {
+      ...tokenPayload,
+      avatar: userRecord.avatar || '',
     };
 
 function getAttendanceDateKey(dateInput = new Date()) {
@@ -599,8 +605,8 @@ async function recordCashierCheckIn({ userRecord, tokenPayload, tenantId, sessio
       sessionId: session.sessionId,
       tenantId: tokenPayload.tenantId,
       shopName: tokenPayload.shopName,
-      user: tokenPayload,
-      admin: tokenPayload,
+      user: userResponsePayload,
+      admin: userResponsePayload,
       attendance: attendanceRecord,
     });
   } catch (error) {
@@ -676,6 +682,7 @@ router.post('/change-password', authenticateUser, async (req, res, next) => {
       success: true,
       message: 'Password changed successfully.',
     });
+    disconnectUserSockets(req.user.id);
   } catch (error) {
     next(error);
   }

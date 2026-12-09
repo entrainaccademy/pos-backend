@@ -7,6 +7,7 @@ import Admin from '../models/Admin.js';
 import Shop, { memoryShops } from '../models/Shop.js';
 import ActivityLog, { memoryActivityLogs, logActivity } from '../models/ActivityLog.js';
 import { requirePermission, verifyAdmin, authenticateUser } from '../middleware/authMiddleware.js';
+import { disconnectUserSockets } from '../realtime/socketServer.js';
 import { PERMISSIONS, ROLE_DEFAULT_PERMISSIONS, resolveUserPermissions } from '../config/permissions.js';
 import { getTenantDb, getTenantDbName } from '../config/tenantDbManager.js';
 import { parseClientSession } from './authRoutes.js';
@@ -343,6 +344,7 @@ router.post('/sessions/logout/:sessionId', authenticateUser, async (req, res, ne
     }
 
     await logActivity(req, 'SESSION_TERMINATED', 'User', `Terminated session [${sessionId}] for user ${userEmail}`);
+    disconnectUserSockets(req.user.id, sessionId);
 
     return res.status(200).json({
       success: true,
@@ -420,6 +422,7 @@ router.post('/sessions/logout-all', authenticateUser, async (req, res, next) => 
     }
 
     await logActivity(req, 'LOGOUT_ALL_SESSIONS', 'User', `Logged out of all sessions for ${userEmail}`);
+    disconnectUserSockets(req.user.id);
 
     return res.status(200).json({
       success: true,
@@ -1152,6 +1155,9 @@ router.patch('/:id/status', requirePermission(PERMISSIONS.USERS_MANAGE), async (
     }
 
     await persistUserUpdates(targetUser, { status });
+    if (status === 'inactive') {
+      disconnectUserSockets(targetUser._id);
+    }
 
     await logActivity(
       req,
@@ -1213,6 +1219,7 @@ router.post('/:id/reset-password', requirePermission(PERMISSIONS.USERS_MANAGE), 
       password: hashedPassword,
       passwordUpdatedAt: now,
     });
+    disconnectUserSockets(targetUser._id);
 
     // Strictly ensure password is NEVER recorded in activity log!
     await logActivity(
