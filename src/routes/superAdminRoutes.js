@@ -8,6 +8,7 @@ import { getTenantDb, getTenantDbName, provisionTenantDatabase } from '../config
 import { authenticateUser } from '../middleware/authMiddleware.js';
 import { requireSuperAdmin } from '../middleware/tenantMiddleware.js';
 import { disconnectTenantSockets } from '../realtime/socketServer.js';
+import { invalidateTenantRegistry, refreshTenantRegistry } from '../config/tenantRegistry.js';
 import { logActivity } from '../models/ActivityLog.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import {
@@ -20,6 +21,11 @@ const router = express.Router();
 // Apply Authentication and Super Admin Gatekeeper to all routes in this router
 router.use(authenticateUser);
 router.use(requireSuperAdmin);
+// Any shop creation, update or status change makes the tenant registry stale
+router.use((req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', invalidateTenantRegistry);
+  next();
+});
 
 function getShopLookupQuery(id) {
   return mongoose.Types.ObjectId.isValid(id)
@@ -415,6 +421,8 @@ router.post('/shops', async (req, res, next) => {
           registrationEmailStatus: 'pending',
           registrationEmailAttempts: 0,
         });
+        // The new shop is now a registered tenant: make it visible to tenant resolution immediately
+        await refreshTenantRegistry();
 
         // 3. Create Shop Admin reference in platform_master for O(1) global login lookup
         createdAdmin = await MasterUser.create({

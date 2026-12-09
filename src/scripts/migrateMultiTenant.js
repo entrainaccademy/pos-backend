@@ -20,6 +20,7 @@ import Attendance from '../models/Attendance.js';
 import ActivityLog from '../models/ActivityLog.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import { getBackupDir } from '../config/paths.js';
+import { runInPlatformScope } from '../config/tenantDbManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,7 +37,13 @@ export const DEFAULT_SHOP_NAME = 'NexPOS';
 /**
  * Execute pre-migration backup and idempotent data migration to multi-tenant structure.
  */
-export async function runMultiTenantMigration() {
+// Legacy data migration: an internal platform task, so it runs in an explicit platform scope (tenant models are
+// otherwise refused without a verified tenant context).
+export function runMultiTenantMigration() {
+  return runInPlatformScope(runMultiTenantMigrationInScope);
+}
+
+async function runMultiTenantMigrationInScope() {
   console.log('\n======================================================');
   console.log('🔄 STARTING IDEMPOTENT MULTI-TENANT DATABASE MIGRATION');
   console.log('======================================================\n');

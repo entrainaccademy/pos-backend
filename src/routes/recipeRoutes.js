@@ -1,4 +1,5 @@
 import express from 'express';
+import { requireTenantContext } from '../middleware/tenantMiddleware.js';
 import mongoose from 'mongoose';
 import Recipe, { memoryRecipes, saveRecipesToDisk } from '../models/Recipe.js';
 import Product from '../models/Product.js';
@@ -20,13 +21,11 @@ import {
 import { SOCKET_EVENTS, emitToTenant } from '../realtime/socketServer.js';
 
 const router = express.Router();
+router.use(requireTenantContext);
 
 function resolveTenantContext(req) {
-  const authUser = req.user || decodeAuthToken(req);
-  if (authUser?.role === 'superadmin') {
-    return req.query?.shopId || req.body?.tenantId || authUser?.tenantId || 'shop_laban_01';
-  }
-  return authUser?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01';
+  // Verified by attachTenantScope; never from client headers, query or body
+  return req.tenantId || null;
 }
 
 async function runInTenantScope(tenantId, fn) {
@@ -222,7 +221,7 @@ async function getTenantInventoryMap(tenantId, useDb) {
 /**
  * GET /api/recipes
  */
-router.get('/', async (req, res) => {
+router.get('/', authenticateUser, async (req, res) => {
   try {
     const tenantId = resolveTenantContext(req);
     const { status, category, search } = req.query;
@@ -267,7 +266,7 @@ router.get('/', async (req, res) => {
 /**
  * GET /api/recipes/:id
  */
-router.get('/:id', async (req, res) => {
+router.get('/:id', authenticateUser, async (req, res) => {
   try {
     const tenantId = resolveTenantContext(req);
     const { id } = req.params;

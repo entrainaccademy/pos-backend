@@ -4,6 +4,8 @@ import User, { MasterUser, memoryUsers } from '../models/User.js';
 import Shop, { memoryShops } from '../models/Shop.js';
 import { PERMISSIONS, PLATFORM_ONLY_PERMISSIONS, resolveUserPermissions } from '../config/permissions.js';
 import { getTenantDb, tenantStorage } from '../config/tenantDbManager.js';
+import { normalizeTenantId, isActiveShopStatus } from '../config/tenantRegistry.js';
+import { isProductionEnvironment } from '../config/db.js';
 
 const DECODED_TOKEN_SYM = Symbol('decodedAuthToken');
 
@@ -87,6 +89,10 @@ export async function getLiveUser(decoded, options = {}) {
 
   // Legacy demo / manager-PIN counter identities have no user record and never authenticate
   if (isLegacyCounterIdentity(decoded)) return null;
+
+  // Production fails closed: without the database the user cannot be verified, and decoded JWT claims alone must
+  // never establish an identity (deleted, deactivated or revoked users would otherwise slip through an outage).
+  if (isProductionEnvironment() && mongoose.connection.readyState !== 1) return null;
 
   const includeAvatar = Boolean(options.includeAvatar);
   const projection = includeAvatar ? { ...AUTH_USER_PROJECTION, avatar: 1 } : AUTH_USER_PROJECTION;
@@ -180,6 +186,13 @@ export async function getLiveUser(decoded, options = {}) {
     }
   }
 
+  // A validly signed token whose user cannot be found in the connected database must never authorize anything
+  // (deleted accounts, forged claims for non-existent users). The decoded-payload identity below exists only for the
+  // offline development / unseeded harness mode where no database is connected.
+  if (mongoose.connection.readyState === 1) {
+    return null;
+  }
+
   // Fallback to decoded payload only if offline/unseeded test harness
   const permissions = decoded.role === 'admin'
     ? Object.values(PERMISSIONS)
@@ -227,6 +240,24 @@ export async function resolveRequestAuthContext(req) {
       authError: {
         status: 401,
         error: expired ? 'Session expired. Please log in again.' : 'Access denied. Authentication token required.',
+      },
+    };
+    if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+    return ctx;
+  }
+
+  // Production fails closed during a database outage: a correctly signed token is NOT enough to be authenticated.
+  // 503 (temporary, machine-readable) keeps clients from treating the outage as a logout (they keep their token).
+  if (isProductionEnvironment() && mongoose.connection.readyState !== 1) {
+    const ctx = {
+      verified: false,
+      decoded,
+      liveUser: null,
+      shopDoc: null,
+      authError: {
+        status: 503,
+        code: 'DATABASE_UNAVAILABLE',
+        error: 'Service temporarily unavailable: authorization cannot be verified. Please retry shortly.',
       },
     };
     if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
@@ -347,7 +378,24 @@ export async function resolveRequestAuthContext(req) {
       shopDoc = await findShopStatusRecord(liveUser.tenantId);
     }
 
-    if (shopDoc && shopDoc.status === 'inactive') {
+    // Fail closed: tenant users must belong to a registered shop (and carry a well-formed tenant id)
+    if (mongoose.connection.readyState === 1 && (!normalizeTenantId(liveUser.tenantId) || !shopDoc)) {
+      const ctx = {
+        verified: false,
+        decoded,
+        liveUser,
+        shopDoc: null,
+        authError: {
+          status: 403,
+          error: 'Forbidden. Your shop is not registered on this platform.',
+        },
+      };
+      if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+      return ctx;
+    }
+
+    // Only an explicitly 'active' shop grants access: inactive, suspended, null, missing or unknown statuses all fail closed
+    if (shopDoc && !isActiveShopStatus(shopDoc.status) && (mongoose.connection.readyState === 1 || shopDoc.status === 'inactive')) {
       const ctx = {
         verified: false,
         decoded,
@@ -355,7 +403,10 @@ export async function resolveRequestAuthContext(req) {
         shopDoc,
         authError: {
           status: 403,
-          error: `Access Denied. Shop [${shopDoc.name || liveUser.tenantId}] has been deactivated by platform administration.`,
+          error:
+            shopDoc.status === 'inactive'
+              ? `Access Denied. Shop [${shopDoc.name || liveUser.tenantId}] has been deactivated by platform administration.`
+              : `Access Denied. Shop [${shopDoc.name || liveUser.tenantId}] is not active.`,
         },
       };
       if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
@@ -385,7 +436,7 @@ export const authenticateUser = async (req, res, next) => {
     if (!ctx.verified || !ctx.liveUser) {
       const status = ctx.authError?.status || 401;
       const error = ctx.authError?.error || 'Invalid authentication token.';
-      return res.status(status).json({ success: false, error });
+      return res.status(status).json({ success: false, ...(ctx.authError?.code ? { code: ctx.authError.code } : {}), error });
     }
 
     req.user = ctx.liveUser;

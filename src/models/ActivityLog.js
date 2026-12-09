@@ -84,7 +84,7 @@ activityLogSchema.index({ tenantId: 1, action: 1, createdAt: -1 });
 activityLogSchema.index({ tenantId: 1, userId: 1, createdAt: -1 });
 
 export { activityLogSchema };
-const ActivityLog = createTenantModelProxy('ActivityLog', activityLogSchema);
+const ActivityLog = createTenantModelProxy('ActivityLog', activityLogSchema, { allowPlatformScope: true });
 
 // In-memory fallback for activity logs when offline
 export const memoryActivityLogs = [];

@@ -103,3 +103,46 @@ Last recorded result (Step 8.4.2): 44 passed, 0 failed.
 - Expired, revoked and deactivated session behaviour.
 - Network interruption and recovery regression.
 - Full billing, KOT and inventory regression.
+
+## Realtime authorization: cadence and limitations (Step 8.4.1)
+
+- A WebSocket handshake verifies the live user, the registered shop and its current status. In production it is refused when
+  the database is unreachable.
+- One shared sweep (`POS_REALTIME_SWEEP_MS`, default 10 s) re-checks the status of every shop that has a connected socket
+  with a single batched query per tick. It disconnects sockets of shops that are not exactly `active`, disconnects every
+  socket (and suppresses tenant events) when the database is unreachable in production, and fails closed when the query
+  errors. The timer exists only while an authenticated socket is connected.
+- The 10 s interval is the **scheduled cadence plus query and scheduling time**, not a guaranteed maximum. The shop query has no
+  timeout and no stall watchdog: a slow database delays revalidation for the length of the stall (verified with injected
+  blocking). Overlapping sweeps are prevented.
+- The sweep checks shop status and database availability only. It does not yet check individual user status, session
+  revocation, token expiry, logout or password change for already-connected sockets.
+- Single instance only. There is no push-based cross-instance invalidation.
+
+## Recorded requirements (not yet implemented)
+
+**Step 8.4.3 (implementation requirements)**
+- Existing-socket authorization must account for individual live-user status, session revocation and token expiry.
+- Deleted and deactivated users must lose existing realtime access within a defined, bounded authorization window.
+- Logout and password-change invalidation must apply to existing realtime sessions.
+- Database failures and stalled authorization checks must fail closed (query timeouts and a stall watchdog).
+- Keep batched or shared revalidation where practical.
+
+**Step 8.4.5 (verification):** actual WebSocket and polling transport tests, reconnection, session recovery and
+existing-connection revocation tests, all 11 roles, all eight portals, expired/revoked/deactivated sessions, network
+interruption and recovery, full billing/KOT/inventory regression.
+
+**Step 8.4.7 (proposed, needs approval):** role permissions and sensitive-field protection: product cost visibility, recipe
+preparation versus recipe cost, role-based projections, the 27 `verifyManager` routes, operational settings exposure, a full
+endpoint-to-role matrix. Cashier, waiter and kitchen receive no cost data by default.
+
+**Step 8.6:** public menu aggregate response size, pagination and rate limiting; unsafe regex searches.
+**Step 8.8:** health endpoint liveness/readiness review; audit-failure monitoring.
+
+**Deployment and data requirements (read-only, separate approval for any change):**
+1. Assess historical shifts in non-default shops that may carry an incorrect `tenantId` (count per tenant database).
+2. Verify production tenant identifiers match the accepted format (3-64 chars of `a-z 0-9 _ -`).
+3. Verify every production shop has an explicit status of exactly `active` or `inactive`.
+4. Verify registered shops and tenant databases are consistent.
+5. Any historical record correction needs separate approval.
+6. Single-instance deployment limitation; shared invalidation is required before multi-instance deployment.

@@ -1,8 +1,9 @@
 import express from 'express';
+import { requireTenantContext } from '../middleware/tenantMiddleware.js';
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import InventoryTransaction, { memoryInventoryTransactions } from '../models/InventoryTransaction.js';
-import { verifyAdmin, requirePermission, decodeAuthToken } from '../middleware/authMiddleware.js';
+import { verifyAdmin, requirePermission, authenticateUser, decodeAuthToken } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import { logActivity } from '../models/ActivityLog.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
@@ -10,19 +11,12 @@ import { normalizeUnit, roundStock } from '../utils/unitConversion.js';
 import { SOCKET_EVENTS, emitToTenant } from '../realtime/socketServer.js';
 
 const router = express.Router();
+router.use(requireTenantContext);
 
 function resolveProductTenantId(req) {
-  const authUser = req.user || decodeAuthToken(req);
-  if (authUser?.role === 'superadmin') {
-    return (
-      req.query?.shopId ||
-      req.body?.tenantId ||
-      req.headers['x-tenant-id'] ||
-      authUser?.tenantId ||
-      'shop_laban_01'
-    );
-  }
-  return authUser?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01';
+  // Verified by attachTenantScope: tenant users -> their own shop, Super Admin -> validated selection (or null).
+  // Client headers, query and body are never consulted here.
+  return req.tenantId || null;
 }
 
 async function runInProductTenantScope(tenantId, fn) {
@@ -129,13 +123,9 @@ export let memoryProducts = [];
 export const seedInitialProductsIfEmpty = async () => {};
 
 // GET /api/products/transactions - Inventory transaction history (Recipe sales, refunds, cancellations, adjustments)
-router.get('/transactions', async (req, res, next) => {
+router.get('/transactions', authenticateUser, requirePermission(PERMISSIONS.STOCK_VIEW), async (req, res, next) => {
   try {
-    const authUser = decodeAuthToken(req);
-    const queryTenantId =
-      authUser?.role === 'superadmin'
-        ? (req.query.shopId || authUser?.tenantId || 'shop_laban_01')
-        : (authUser?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01');
+    const queryTenantId = resolveProductTenantId(req);
 
     const { type, productId, orderNumber, search, limit = 200 } = req.query;
 
@@ -203,7 +193,7 @@ router.get('/transactions', async (req, res, next) => {
 });
 
 // GET /api/products/inventory - Get products with computed stock stats
-router.get('/inventory', async (req, res, next) => {
+router.get('/inventory', authenticateUser, requirePermission(PERMISSIONS.STOCK_VIEW), async (req, res, next) => {
   try {
     const queryTenantId = resolveProductTenantId(req);
     const inventoryFilter = queryTenantId ? { tenantId: queryTenantId } : {};
@@ -273,7 +263,7 @@ router.get('/inventory', async (req, res, next) => {
 });
 
 // GET /api/products - List all products with optional filters
-router.get('/', async (req, res, next) => {
+router.get('/', authenticateUser, async (req, res, next) => {
   try {
     const { category, isAvailable, search, posOnly } = req.query;
     const isPosOnly = String(posOnly || '').toLowerCase() === 'true';
@@ -436,8 +426,8 @@ router.post('/', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req, res
     const staffName = req.user?.name || req.admin?.username || 'Admin Staff';
     const productTenantId =
       req.user?.role === 'superadmin'
-        ? req.body?.tenantId || 'shop_laban_01'
-        : req.user?.tenantId || 'shop_laban_01';
+        ? req.body?.tenantId
+        : req.user?.tenantId;
 
     if (mongoose.connection.readyState === 1) {
       const existingProduct = await Product.findOne({
@@ -648,7 +638,7 @@ router.post('/seed', requirePermission(PERMISSIONS.PRODUCTS_CREATE), async (req,
       }
 
       const inserted = await Product.insertMany(
-        memoryProducts.map(({ _id, ...rest }) => rest)
+        memoryProducts.map(({ _id, ...rest }) => ({ ...rest, tenantId: req.tenantId }))
       );
 
       return res.status(201).json({
@@ -734,7 +724,7 @@ router.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, res
     const tenantFilter =
       req.user?.role === 'superadmin'
         ? {}
-        : { tenantId: req.user?.tenantId || 'shop_laban_01' };
+        : { tenantId: req.user?.tenantId };
 
     if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
       const existing = await Product.findOne({ _id: id, ...tenantFilter });
@@ -885,7 +875,7 @@ router.put('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, res
     }
 
     // In-memory update or fallback
-    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId || 'shop_laban_01');
+    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId);
     const productIndex = memoryProducts.findIndex(
       (p) =>
         (p._id === id || p.id === id) &&
@@ -1012,7 +1002,7 @@ router.delete('/:id', requirePermission(PERMISSIONS.PRODUCTS_EDIT), async (req, 
     const tenantFilter =
       req.user?.role === 'superadmin'
         ? {}
-        : { tenantId: req.user?.tenantId || 'shop_laban_01' };
+        : { tenantId: req.user?.tenantId };
 
     if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
       const deleted = await Product.findOneAndDelete({ _id: id, ...tenantFilter });
@@ -1127,7 +1117,7 @@ router.post('/:id/adjust-stock', requirePermission(PERMISSIONS.STOCK_MANAGE), as
     const tenantFilter =
       req.user?.role === 'superadmin'
         ? {}
-        : { tenantId: req.user?.tenantId || 'shop_laban_01' };
+        : { tenantId: req.user?.tenantId };
 
     if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
       const product = await Product.findOne({ _id: id, ...tenantFilter });
@@ -1172,7 +1162,7 @@ router.post('/:id/adjust-stock', requirePermission(PERMISSIONS.STOCK_MANAGE), as
       // Record unified InventoryTransaction entry
       const txSignedDelta = roundStock(newStock - prevStock);
       await InventoryTransaction.create({
-        tenantId: product.tenantId || req.user?.tenantId || 'shop_laban_01',
+        tenantId: product.tenantId || req.user?.tenantId,
         productId: product._id,
         ingredientName: product.name,
         previousStock: roundStock(prevStock),
@@ -1301,7 +1291,7 @@ router.patch('/:id/toggle-availability', requirePermission(PERMISSIONS.PRODUCTS_
     const tenantFilter =
       req.user?.role === 'superadmin'
         ? {}
-        : { tenantId: req.user?.tenantId || 'shop_laban_01' };
+        : { tenantId: req.user?.tenantId };
 
     if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
       const product = await Product.findOne({ _id: id, ...tenantFilter });
@@ -1338,7 +1328,7 @@ router.patch('/:id/toggle-availability', requirePermission(PERMISSIONS.PRODUCTS_
       }
     }
 
-    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId || 'shop_laban_01');
+    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId);
     const product = memoryProducts.find(
       (p) =>
         (p._id === id || p.id === id) &&
@@ -1385,8 +1375,9 @@ router.patch('/:id/toggle-availability', requirePermission(PERMISSIONS.PRODUCTS_
 });
 
 // Helper to deduct stock idempotently when an order is paid
-export async function deductStockForOrder(items, orderNumber = '', tenantId = 'shop_laban_01') {
+export async function deductStockForOrder(items, orderNumber = '', tenantId) {
   if (!Array.isArray(items) || items.length === 0) return;
+  if (!tenantId) throw new Error('deductStockForOrder requires an explicit tenantId.');
 
   for (const item of items) {
     const qtyToDeduct = Number(item.quantity) || 1;

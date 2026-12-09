@@ -132,8 +132,11 @@ async function runTests() {
 
     // 4. Product Catalog Verification
     console.log('\n[4] Checking GET /api/products (Loading Products from Backend)...');
-    const prodRes = await fetch(`${BASE_URL}/products`);
-    assert(prodRes.status === 200, 'Products endpoint returns HTTP 200');
+    // Step 8.4.1: the internal catalog (cost, stock, SKU...) requires a signed-in staff member. Previously anonymous (HTTP 200).
+    const anonCatalogRes = await fetch(`${BASE_URL}/products`);
+    assert(anonCatalogRes.status === 401, 'Anonymous catalog request is refused with HTTP 401 (internal data is not public)');
+    const prodRes = await fetch(`${BASE_URL}/products`, { headers: adminAuth });
+    assert(prodRes.status === 200, 'Products endpoint returns HTTP 200 for a signed-in staff member');
     const prodData = await prodRes.json();
     assert(prodData.success === true, 'Products response has success: true');
     assert(Array.isArray(prodData.data) && prodData.data.length >= 17, `Loaded ${prodData.data.length} products (includes newly created Kunafa)`);
@@ -304,8 +307,11 @@ async function runTests() {
 
     // 12. Settings API (GET /api/settings, PUT /api/settings)
     console.log('\n[12] Checking Store Settings API...');
-    const getSettingsRes = await fetch(`${BASE_URL}/settings`);
-    assert(getSettingsRes.status === 200, 'GET /api/settings returns HTTP 200');
+    // Step 8.4.1: internal settings require a signed-in staff member. Previously anonymous (HTTP 200).
+    const anonSettingsRes = await fetch(`${BASE_URL}/settings`);
+    assert(anonSettingsRes.status === 401, 'Anonymous settings request is refused with HTTP 401');
+    const getSettingsRes = await fetch(`${BASE_URL}/settings`, { headers: adminAuth });
+    assert(getSettingsRes.status === 200, 'GET /api/settings returns HTTP 200 for a signed-in staff member');
     const settingsData = await getSettingsRes.json();
     assert(!!settingsData.data.businessName, `Settings has businessName: "${settingsData.data.businessName}"`);
 
@@ -407,7 +413,7 @@ async function runTests() {
     );
 
     // Verify product stock was decremented by 2
-    const verifyProdRes = await fetch(`${BASE_URL}/products`);
+    const verifyProdRes = await fetch(`${BASE_URL}/products`, { headers: adminAuth });
     const allProds = await verifyProdRes.json();
     const checkedProd = allProds.data.find(
       (p) => (p._id || p.id) === (targetProduct.id || targetProduct._id)
@@ -661,7 +667,7 @@ async function runTests() {
     const restrMgrToken = restrMgrData.token;
 
     // Fetch existing product
-    const prodsRes = await fetch(`${BASE_URL}/products`);
+    const prodsRes = await fetch(`${BASE_URL}/products`, { headers: adminAuth });
     const prodsData = await prodsRes.json();
     const testProduct = prodsData.data && prodsData.data.length > 0 ? prodsData.data[0] : null;
     assert(!!testProduct, 'Found existing product to test price modification');

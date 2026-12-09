@@ -2,6 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { PERMISSIONS } from './permissions.js';
+import { TenantAccessError, normalizeTenantId, isRegisteredTenantSync } from './tenantRegistry.js';
+
+export { TenantAccessError };
 
 export const tenantStorage = new AsyncLocalStorage();
 
@@ -22,11 +25,19 @@ export function getTenantDbName(shopId) {
  * Reuses the existing cluster TCP connection pool via useDb().
  */
 export function getTenantDb(tenantId) {
-  if (!tenantId || tenantId === 'platform_master' || tenantId === 'master' || tenantId === 'platform') {
+  // No tenant at all means platform scope (platform_master); explicit platform names are never accepted as tenants
+  if (!tenantId) {
     return mongoose.connection.useDb('platform_master', { useCache: true });
   }
-  const dbName = getTenantDbName(tenantId);
-  return mongoose.connection.useDb(dbName, { useCache: true });
+  const id = normalizeTenantId(tenantId);
+  if (!id) {
+    throw new TenantAccessError('Invalid tenant identifier.', { statusCode: 400, code: 'INVALID_TENANT_ID' });
+  }
+  // Fail closed: a database handle (and therefore any collection or model) is only ever created for a registered shop
+  if (!isRegisteredTenantSync(id)) {
+    throw new TenantAccessError('Unknown tenant.', { statusCode: 404, code: 'TENANT_NOT_FOUND' });
+  }
+  return mongoose.connection.useDb(getTenantDbName(id), { useCache: true });
 }
 
 /**
@@ -69,11 +80,31 @@ export function getMasterModel(modelName, schema) {
  * Automatically resolves the active tenant database from AsyncLocalStorage,
  * fallback request context, or platform_master.
  */
-export function createTenantModelProxy(modelName, schema) {
+export function createTenantModelProxy(modelName, schema, options = {}) {
+  const resolveContext = () => {
+    const store = tenantStorage.getStore();
+    const tenantId = store?.tenantId || null;
+    // Without a verified tenant the model may only run in an explicit platform scope (platform-level models or
+    // internal platform tasks); tenant business models never fall back to the platform database.
+    const allowed = Boolean(tenantId) || Boolean(options.allowPlatformScope) || Boolean(store?.platformScope);
+    return { tenantId, allowed };
+  };
+  const denied = () =>
+    new TenantAccessError('A verified tenant context is required for this operation.', {
+      statusCode: 403,
+      code: 'TENANT_CONTEXT_REQUIRED',
+    });
+
   return new Proxy(function () {}, {
     get(target, prop, receiver) {
-      const store = tenantStorage.getStore();
-      const tenantId = store?.tenantId;
+      const { tenantId, allowed } = resolveContext();
+      if (!allowed) {
+        if (prop === 'modelName') return modelName;
+        if (prop === 'schema') return schema;
+        return () => {
+          throw denied();
+        };
+      }
       const model = getTenantModel(tenantId, modelName, schema);
       const val = Reflect.get(model, prop, receiver);
       if (typeof val === 'function') {
@@ -82,18 +113,23 @@ export function createTenantModelProxy(modelName, schema) {
       return val;
     },
     construct(target, args) {
-      const store = tenantStorage.getStore();
-      const tenantId = store?.tenantId;
+      const { tenantId, allowed } = resolveContext();
+      if (!allowed) throw denied();
       const model = getTenantModel(tenantId, modelName, schema);
       return new model(...args);
     },
     apply(target, thisArg, args) {
-      const store = tenantStorage.getStore();
-      const tenantId = store?.tenantId;
+      const { tenantId, allowed } = resolveContext();
+      if (!allowed) throw denied();
       const model = getTenantModel(tenantId, modelName, schema);
       return Reflect.apply(model, thisArg, args);
     },
   });
+}
+
+/** Runs an internal platform task (for example the legacy data migration) in an explicit platform scope. */
+export function runInPlatformScope(fn) {
+  return tenantStorage.run({ tenantId: null, user: null, platformScope: true }, fn);
 }
 
 /**

@@ -1,7 +1,127 @@
 import { Server } from 'socket.io';
+import mongoose from 'mongoose';
 import { decodeAuthToken, getLiveUser, findShopStatusRecord } from '../middleware/authMiddleware.js';
+import { ensureTenantRegistryFresh, normalizeTenantId, isActiveShopStatus, readShopRecordsFresh } from '../config/tenantRegistry.js';
+import { isProductionEnvironment } from '../config/db.js';
 
 let ioInstance = null;
+
+// ---------------------------------------------------------------------------------------------
+// Realtime authorization sweep (Step 8.4.1 corrections)
+//
+// A handshake proves authorization only at connect time. One shared, batched sweep re-validates every connected
+// socket on a fixed interval: a single query for ALL tenants that currently have sockets (never per socket), and
+// none at all when no socket is connected. Sockets of shops that are no longer explicitly 'active' are disconnected,
+// and in production an unreachable database disconnects every authenticated socket (fail closed). Reconnection
+// requires a full, fresh handshake. The timer exists only while at least one authenticated socket is connected.
+// Scheduled revalidation cadence = the sweep interval (default 10s, POS_REALTIME_SWEEP_MS) PLUS query and scheduling
+// time. This is a cadence, not a guaranteed maximum: the shop query has no timeout and no stall watchdog, so a slow
+// database delays revalidation by the duration of the stall (an erroring query fails closed immediately). Overlapping
+// sweeps are prevented (a running sweep skips new ticks). Bounded timeouts and stall handling are Step 8.4.3
+// requirements. Every instance sweeps the shared database itself, but there is no push-based cross-instance
+// invalidation (shared invalidation is a requirement before multi-instance rollout).
+// ---------------------------------------------------------------------------------------------
+const DEFAULT_SWEEP_MS = 10 * 1000;
+let sweepTimer = null;
+let sweepRunning = false;
+let realtimeSuspended = false;
+const blockedTenants = new Set();
+const sweepStats = { ticks: 0, shopQueries: 0, disconnected: 0, lastTickAt: null, lastError: null };
+
+const sweepIntervalMs = () => {
+  const n = Number(process.env.POS_REALTIME_SWEEP_MS);
+  return Number.isFinite(n) && n >= 50 ? n : DEFAULT_SWEEP_MS;
+};
+
+const authenticatedSockets = () => (ioInstance ? [...ioInstance.of('/').sockets.values()].filter((s) => s.data?.user) : []);
+const lowerTenant = (id) => String(id || '').trim().toLowerCase();
+
+function dropSocket(sock, code, message) {
+  try {
+    sock.emit('realtime:error', { code, message });
+    sock.disconnect(true);
+    sweepStats.disconnected += 1;
+  } catch {
+    /* socket already closed */
+  }
+}
+
+export async function runRealtimeAuthorizationSweep() {
+  if (!ioInstance || sweepRunning) return;
+  sweepRunning = true;
+  try {
+    const sockets = authenticatedSockets();
+    sweepStats.ticks += 1;
+    sweepStats.lastTickAt = Date.now();
+
+    if (isProductionEnvironment() && mongoose.connection.readyState !== 1) {
+      realtimeSuspended = true;
+      for (const s of sockets) dropSocket(s, 'AUTHORIZATION_UNAVAILABLE', 'Authorization cannot be verified; please reconnect.');
+      return;
+    }
+    if (mongoose.connection.readyState !== 1) return; // offline development mode: nothing to verify against
+
+    const tenantIds = [...new Set(sockets.filter((s) => s.data.user.role !== 'superadmin' && s.data.user.tenantId).map((s) => s.data.user.tenantId))];
+    if (tenantIds.length === 0) {
+      realtimeSuspended = false;
+      blockedTenants.clear();
+      return;
+    }
+    sweepStats.shopQueries += 1;
+    const records = await readShopRecordsFresh(tenantIds);
+    realtimeSuspended = false;
+    blockedTenants.clear();
+    for (const id of tenantIds) {
+      const rec = records.get(lowerTenant(id));
+      if (!rec || !isActiveShopStatus(rec.status)) blockedTenants.add(lowerTenant(id));
+    }
+    if (blockedTenants.size > 0) {
+      for (const s of sockets) {
+        if (s.data.user.tenantId && blockedTenants.has(lowerTenant(s.data.user.tenantId))) {
+          dropSocket(s, 'SHOP_NOT_ACTIVE', 'Shop access is no longer active.');
+        }
+      }
+    }
+  } catch (err) {
+    // Verification itself failed: fail closed
+    sweepStats.lastError = String(err?.message || err).slice(0, 120);
+    realtimeSuspended = true;
+    for (const s of authenticatedSockets()) dropSocket(s, 'AUTHORIZATION_UNAVAILABLE', 'Authorization cannot be verified; please reconnect.');
+  } finally {
+    sweepRunning = false;
+  }
+}
+
+function startRealtimeSweep() {
+  if (sweepTimer) return;
+  sweepTimer = setInterval(() => {
+    runRealtimeAuthorizationSweep();
+  }, sweepIntervalMs());
+  if (typeof sweepTimer.unref === 'function') sweepTimer.unref();
+}
+
+export function stopRealtimeSweep() {
+  if (sweepTimer) {
+    clearInterval(sweepTimer);
+    sweepTimer = null;
+  }
+}
+
+const maybeStopRealtimeSweep = () => {
+  if (authenticatedSockets().length === 0) stopRealtimeSweep();
+};
+
+/** Diagnostics for tests and operations: timer count, last tick, suspension and blocked tenants. */
+export function getRealtimeSweepStats() {
+  return {
+    running: Boolean(sweepTimer),
+    timers: sweepTimer ? 1 : 0,
+    intervalMs: sweepTimer ? sweepIntervalMs() : null,
+    suspended: realtimeSuspended,
+    blockedTenants: [...blockedTenants],
+    ...sweepStats,
+  };
+}
 
 export const SOCKET_EVENTS = {
   // Order events
@@ -83,6 +203,12 @@ export function initSocketServer(httpServer) {
   // Strict server-side JWT + DB status + tenant room binding
   ioInstance.use(async (socket, next) => {
     try {
+      // Production fails closed: with no database the user and shop cannot be verified, so nobody may connect
+      if (isProductionEnvironment() && mongoose.connection.readyState !== 1) {
+        const err = new Error('Service unavailable: authorization cannot be verified.');
+        err.data = { code: 'DATABASE_UNAVAILABLE' };
+        return next(err);
+      }
       const rawToken = extractSocketToken(socket);
       if (!rawToken) {
         return next(new Error('Unauthorized: Authentication token required.'));
@@ -95,6 +221,7 @@ export function initSocketServer(httpServer) {
         return next(new Error('Unauthorized: Invalid or expired authentication token.'));
       }
 
+      await ensureTenantRegistryFresh();
       const liveUser = await getLiveUser(decoded);
       if (!liveUser) {
         return next(new Error('Unauthorized: User session is no longer valid.'));
@@ -126,8 +253,12 @@ export function initSocketServer(httpServer) {
           return next(new Error('Forbidden: Tenant identity is missing.'));
         }
         const shopDoc = await findShopStatusRecord(liveUser.tenantId);
-        if (shopDoc && shopDoc.status === 'inactive') {
-          return next(new Error('Forbidden: Shop has been deactivated.'));
+        // Fail closed: the realtime tenant room is derived only from a registered shop of the verified user
+        if (mongoose.connection.readyState === 1 && (!normalizeTenantId(liveUser.tenantId) || !shopDoc)) {
+          return next(new Error('Forbidden: Shop is not registered.'));
+        }
+        if (shopDoc && !isActiveShopStatus(shopDoc.status) && (mongoose.connection.readyState === 1 || shopDoc.status === 'inactive')) {
+          return next(new Error(shopDoc.status === 'inactive' ? 'Forbidden: Shop has been deactivated.' : 'Forbidden: Shop is not active.'));
         }
       }
 
@@ -143,8 +274,17 @@ export function initSocketServer(httpServer) {
     }
   });
 
+  // The sweep timer lives only as long as the server does
+  httpServer.on('close', stopRealtimeSweep);
+
   ioInstance.on('connection', (socket) => {
     const { id: userId, role, tenantId } = socket.data.user || {};
+
+    // A successful handshake has just verified the database and this shop: clear any stale suspension/block
+    realtimeSuspended = false;
+    if (tenantId) blockedTenants.delete(lowerTenant(tenantId));
+    startRealtimeSweep();
+    socket.on('disconnect', maybeStopRealtimeSweep);
 
     if (role === 'superadmin') {
       socket.join('platform:superadmin');
@@ -220,6 +360,7 @@ export function disconnectUserSockets(userId, sessionId = null) {
  */
 export function disconnectTenantSockets(tenantId) {
   if (!ioInstance || !tenantId) return 0;
+  blockedTenants.add(lowerTenant(tenantId));
   const room = getTenantRoomName(tenantId);
   if (!room) return 0;
   let disconnectedCount = 0;
@@ -247,6 +388,7 @@ export function disconnectTenantSockets(tenantId) {
  */
 export function emitToTenant(tenantId, eventName, payload = {}) {
   if (!ioInstance || !tenantId || !eventName) return false;
+  if (realtimeSuspended || blockedTenants.has(lowerTenant(tenantId))) return false;
   const room = getTenantRoomName(tenantId);
   if (!room) return false;
 

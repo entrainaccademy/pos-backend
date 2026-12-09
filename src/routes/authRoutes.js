@@ -448,7 +448,7 @@ function getAttendanceDateKey(dateInput = new Date()) {
 }
 
 async function recordCashierCheckIn({ userRecord, tokenPayload, tenantId, sessionId }) {
-  const effectiveTenant = tenantId || 'shop_laban_01';
+  const effectiveTenant = tenantId;
   const userIdStr = String(userRecord?._id || tokenPayload.id || '');
   const cleanStaffId = String(
     userRecord?.staffId ||
@@ -673,7 +673,7 @@ router.get('/me', authenticateUser, async (req, res) => {
 router.post('/logout', authenticateUser, async (req, res, next) => {
   try {
     const authUser = req.user;
-    const tenantId = authUser?.tenantId || 'shop_laban_01';
+    const tenantId = authUser?.tenantId;
     const role = String(authUser?.role || '').toLowerCase();
     const userIdStr = String(authUser?.id || '');
     const cleanStaffId = userIdStr ? `EMP-${userIdStr.slice(-6).toUpperCase()}` : '';

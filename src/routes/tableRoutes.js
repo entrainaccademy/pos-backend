@@ -1,4 +1,5 @@
 import express from 'express';
+import { requireTenantContext } from '../middleware/tenantMiddleware.js';
 import mongoose from 'mongoose';
 import RestaurantTable from '../models/RestaurantTable.js';
 import Order from '../models/Order.js';
@@ -14,21 +15,13 @@ import {
 } from '../realtime/socketServer.js';
 
 const router = express.Router();
+router.use(requireTenantContext);
 
 export const memoryTables = [];
 
 function resolveTableTenantId(req) {
-  const authUser = req.user || decodeAuthToken(req);
-  if (authUser?.role === 'superadmin') {
-    return (
-      req.query?.shopId ||
-      req.body?.tenantId ||
-      req.headers['x-tenant-id'] ||
-      authUser?.tenantId ||
-      'shop_laban_01'
-    );
-  }
-  return authUser?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01';
+  // Verified by attachTenantScope; never from client headers, query or body
+  return req.tenantId || null;
 }
 
 async function runInTableScope(tenantId, fn) {
@@ -88,7 +81,7 @@ function serializeActiveOrder(ord) {
 }
 
 // GET /api/tables - List tables for the shop with live active order status
-router.get('/', async (req, res, next) => {
+router.get('/', authenticateUser, async (req, res, next) => {
   try {
     const tenantId = resolveTableTenantId(req);
     const activeOnly = String(req.query.activeOnly || '').toLowerCase() === 'true';

@@ -1,4 +1,5 @@
 import express from 'express';
+import { requireTenantContext } from '../middleware/tenantMiddleware.js';
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import {
@@ -19,19 +20,11 @@ import { PERMISSIONS } from '../config/permissions.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
 
 const router = express.Router();
+router.use(requireTenantContext);
 
 function resolveTenantContext(req) {
-  const authUser = req.user || decodeAuthToken(req);
-  if (authUser?.role === 'superadmin') {
-    return (
-      req.query?.shopId ||
-      req.body?.tenantId ||
-      req.headers['x-tenant-id'] ||
-      authUser?.tenantId ||
-      'shop_laban_01'
-    );
-  }
-  return authUser?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01';
+  // Verified by attachTenantScope; never from client headers, query or body
+  return req.tenantId || null;
 }
 
 async function runInTenantScope(tenantId, fn) {
@@ -62,7 +55,7 @@ function normalizeDoc(doc) {
  * GET /api/master/all
  * Loads all master data collections for the authenticated tenant shop.
  */
-router.get('/all', async (req, res, next) => {
+router.get('/all', authenticateUser, async (req, res, next) => {
   try {
     if (!requireDbReady(res)) return;
     const tenantId = resolveTenantContext(req);
@@ -105,7 +98,7 @@ router.get('/all', async (req, res, next) => {
 // =========================================================================
 // CATEGORIES
 // =========================================================================
-router.get('/categories', async (req, res, next) => {
+router.get('/categories', authenticateUser, async (req, res, next) => {
   try {
     if (!requireDbReady(res)) return;
     const tenantId = resolveTenantContext(req);
@@ -209,7 +202,7 @@ router.delete(
 // =========================================================================
 // UNITS
 // =========================================================================
-router.get('/units', async (req, res, next) => {
+router.get('/units', authenticateUser, async (req, res, next) => {
   try {
     if (!requireDbReady(res)) return;
     const tenantId = resolveTenantContext(req);
@@ -285,7 +278,7 @@ router.delete(
 // =========================================================================
 // BRANDS
 // =========================================================================
-router.get('/brands', async (req, res, next) => {
+router.get('/brands', authenticateUser, async (req, res, next) => {
   try {
     if (!requireDbReady(res)) return;
     const tenantId = resolveTenantContext(req);

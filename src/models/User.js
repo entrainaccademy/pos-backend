@@ -232,5 +232,5 @@ export const memoryUsers = [
 
 export { userSchema };
 export const MasterUser = getMasterModel('User', userSchema);
-const User = createTenantModelProxy('User', userSchema);
+const User = createTenantModelProxy('User', userSchema, { allowPlatformScope: true });
 export default User;

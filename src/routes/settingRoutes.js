@@ -1,12 +1,15 @@
 import express from 'express';
+import { requireTenantContext } from '../middleware/tenantMiddleware.js';
 import mongoose from 'mongoose';
 import Setting from '../models/Setting.js';
+import { TenantAccessError } from '../config/tenantRegistry.js';
 import { verifyAdmin, requirePermission, authenticateUser, decodeAuthToken } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../config/permissions.js';
 import { logActivity } from '../models/ActivityLog.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
 
 const router = express.Router();
+router.use(requireTenantContext);
 
 // Immutable default settings template for newly provisioned shops (never mutated per-tenant)
 const DEFAULT_SETTINGS = {
@@ -33,7 +36,7 @@ const DEFAULT_SETTINGS = {
 export const memorySettings = { ...DEFAULT_SETTINGS, tenantId: 'shop_laban_01' };
 const memorySettingsByTenant = new Map();
 
-function getFallbackTenantSettings(tenantId = 'shop_laban_01') {
+function getFallbackTenantSettings(tenantId) {
   if (!memorySettingsByTenant.has(tenantId)) {
     memorySettingsByTenant.set(tenantId, { ...DEFAULT_SETTINGS, tenantId });
   }
@@ -49,7 +52,10 @@ async function runInTenantScope(tenantId, fn) {
 }
 
 // Helper to fetch current effective settings
-export async function getEffectiveSettings(tenantId = 'shop_laban_01') {
+export async function getEffectiveSettings(tenantId) {
+  if (!tenantId) {
+    throw new TenantAccessError('A verified tenant context is required to read settings.', { statusCode: 400, code: 'TENANT_CONTEXT_REQUIRED' });
+  }
   if (mongoose.connection.readyState === 1) {
     try {
       return await runInTenantScope(tenantId, async () => {
@@ -76,13 +82,10 @@ export async function getEffectiveSettings(tenantId = 'shop_laban_01') {
 }
 
 // GET /api/settings - Retrieve store, billing, tax and print settings
-router.get('/', async (req, res, next) => {
+router.get('/', authenticateUser, async (req, res, next) => {
   try {
-    const authUser = decodeAuthToken(req);
-    const tenantId =
-      authUser?.role === 'superadmin'
-        ? (req.query.shopId || req.headers['x-tenant-id'] || 'shop_laban_01')
-        : (authUser?.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01');
+    // Verified by attachTenantScope: tenant users -> own shop, Super Admin -> validated selection
+    const tenantId = req.tenantId;
     const settings = await getEffectiveSettings(tenantId);
     return res.status(200).json({
       success: true,
@@ -182,11 +185,7 @@ router.put('/', authenticateUser, async (req, res, next) => {
       updatedAt: new Date().toISOString(),
     };
 
-    const authUser = req.user || decodeAuthToken(req);
-    const tenantId =
-      authUser?.role === 'superadmin'
-        ? (req.query.shopId || req.body.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01')
-        : (authUser?.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01');
+    const tenantId = req.tenantId;
 
     if (mongoose.connection.readyState === 1) {
       return await runInTenantScope(tenantId, async () => {

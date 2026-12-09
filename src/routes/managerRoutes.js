@@ -1212,7 +1212,7 @@ router.get('/reports', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin
 // =========================================================================
 router.get('/staff', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), async (req, res, next) => {
   try {
-    const userTenant = req.user?.role === 'superadmin' ? (req.query.shopId || null) : (req.user?.tenantId || 'shop_laban_01');
+    const userTenant = req.user?.role === 'superadmin' ? (req.query.shopId || null) : (req.user?.tenantId);
     const tenantFilter = userTenant ? { tenantId: userTenant } : {};
 
     let staffList = [];
@@ -1263,7 +1263,7 @@ router.post('/staff', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin'
       return res.status(400).json({ success: false, error: 'Staff name and job role are required' });
     }
 
-    const userTenant = req.user?.role === 'superadmin' ? (req.body.tenantId || 'shop_laban_01') : (req.user?.tenantId || 'shop_laban_01');
+    const userTenant = req.user?.role === 'superadmin' ? (req.body.tenantId) : (req.user?.tenantId);
     const tenantFilter = { tenantId: userTenant };
 
     const count = (mongoose.connection.readyState === 1 ? await Staff.countDocuments(tenantFilter) : memoryStaff.filter(s => (s.tenantId || 'shop_laban_01') === userTenant).length) + 1;
@@ -1301,7 +1301,7 @@ router.put('/staff/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadm
   try {
     const { id } = req.params;
     const updates = req.body;
-    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId || 'shop_laban_01');
+    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId);
     const tenantFilter = userTenant ? { tenantId: userTenant } : {};
 
     let updatedStaff;
@@ -1328,7 +1328,7 @@ router.put('/staff/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadm
 router.delete('/staff/:id', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin']), async (req, res, next) => {
   try {
     const { id } = req.params;
-    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId || 'shop_laban_01');
+    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId);
     const tenantFilter = userTenant ? { tenantId: userTenant } : {};
 
     if (mongoose.connection.readyState === 1) {
@@ -1350,13 +1350,13 @@ router.get('/attendance', verifyManager, async (req, res, next) => {
   try {
     const requestedDate = req.query.date;
     const dateKey = requestedDate === 'all' ? 'all' : (requestedDate || getKolkataDateKey());
-    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId || 'shop_laban_01');
+    const userTenant = req.user?.role === 'superadmin' ? null : (req.user?.tenantId);
     const tenantFilter = userTenant ? { tenantId: userTenant } : {};
     const queryFilter = dateKey === 'all' ? { ...tenantFilter } : { ...tenantFilter, date: dateKey };
     let records = [];
 
     if (mongoose.connection.readyState === 1) {
-      records = await tenantStorage.run({ tenantId: userTenant || 'shop_laban_01' }, async () => {
+      records = await tenantStorage.run({ tenantId: userTenant }, async () => {
         return Attendance.find(queryFilter).sort({ clockIn: -1 }).limit(200);
       });
     } else {
@@ -1380,7 +1380,7 @@ router.post('/attendance/clock-in', verifyManager, async (req, res, next) => {
 
     const cleanStaffId = String(staffId).trim().toUpperCase();
     const today = getKolkataDateKey();
-    const tenantId = req.user?.tenantId || 'shop_laban_01';
+    const tenantId = req.user?.tenantId;
 
     if (mongoose.connection.readyState === 1) {
       const existing = await tenantStorage.run({ tenantId }, async () => {
@@ -1429,7 +1429,7 @@ router.post('/attendance/clock-in', verifyManager, async (req, res, next) => {
 router.post('/attendance/clock-out', verifyManager, async (req, res, next) => {
   try {
     const { id, notes } = req.body;
-    const tenantId = req.user?.tenantId || 'shop_laban_01';
+    const tenantId = req.user?.tenantId;
     const now = new Date();
 
     let record;
@@ -1500,7 +1500,7 @@ router.post('/expenses', verifyManager, checkPermission('canManageExpenses'), as
       return res.status(400).json({ success: false, error: 'Expense title and amount are required' });
     }
 
-    const effectiveTenant = req.user?.tenantId || req.tenantId || 'shop_laban_01';
+    const effectiveTenant = req.user?.tenantId || req.tenantId;
 
     const newExpense = {
       tenantId: effectiveTenant,
@@ -1576,6 +1576,8 @@ router.post('/shifts/open', verifyManager, async (req, res, next) => {
       cashierName: cashierName || req.user?.name || 'Counter Cashier',
       cashierId: req.user?.id || 'STF-01',
       startTime: new Date(),
+      // Always the verified tenant of this request (never request input, never the schema's default shop)
+      tenantId: req.tenantId,
       status: 'OPEN',
       openingCash: Number(openingCash) || 2000,
       cashSales: 0,
@@ -1686,7 +1688,7 @@ router.post('/purchases', verifyManager, async (req, res, next) => {
       return res.status(400).json({ success: false, error: 'Supplier name and line items are required' });
     }
 
-    const tenantId = req.user?.role === 'superadmin' ? (req.query.shopId || req.body.tenantId || 'shop_laban_01') : (req.user?.tenantId || req.tenantId || 'shop_laban_01');
+    const tenantId = req.user?.role === 'superadmin' ? (req.query.shopId || req.body.tenantId) : (req.user?.tenantId || req.tenantId);
     const invoiceNumber = (customInv || req.body.poNumber || '').trim() || `PO-${Date.now().toString().slice(-6)}`;
     const normalizedStatus = ['Draft', 'Pending', 'Received', 'Cancelled'].includes(status) ? status : 'Pending';
 
@@ -1859,8 +1861,8 @@ router.get('/wastages', verifyManager, async (req, res, next) => {
   try {
     const tenantId =
       req.user?.role === 'superadmin'
-        ? (req.query.shopId || req.headers['x-tenant-id'] || 'shop_laban_01')
-        : (req.user?.tenantId || req.tenantId || 'shop_laban_01');
+        ? (req.query.shopId)
+        : (req.user?.tenantId || req.tenantId);
     let list = [];
     if (mongoose.connection.readyState === 1) {
       list = await tenantStorage.run({ tenantId }, () =>
@@ -1884,8 +1886,8 @@ router.post('/wastages', verifyManager, async (req, res, next) => {
 
     const tenantId =
       req.user?.role === 'superadmin'
-        ? (req.query.shopId || req.body.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01')
-        : (req.user?.tenantId || req.tenantId || 'shop_laban_01');
+        ? (req.query.shopId || req.body.tenantId)
+        : (req.user?.tenantId || req.tenantId);
 
     const newWastage = {
       tenantId,
@@ -1985,7 +1987,7 @@ router.post('/orders/:id/cancel', verifyManager, checkPermission('canApproveRefu
     if (mongoose.connection.readyState === 1) {
       const restoration = await restoreOrderStock({
         order,
-        tenantId: order.tenantId || req.user?.tenantId || 'shop_laban_01',
+        tenantId: order.tenantId || req.user?.tenantId,
         refundItems: null,
         staffName: req.user?.name || 'Manager',
         reason,
@@ -2007,7 +2009,7 @@ router.post('/orders/:id/cancel', verifyManager, checkPermission('canApproveRefu
     } else {
       const memRest = await restoreOrderStock({
         order,
-        tenantId: order.tenantId || req.user?.tenantId || 'shop_laban_01',
+        tenantId: order.tenantId || req.user?.tenantId,
         refundItems: null,
         staffName: req.user?.name || 'Manager',
         reason,
@@ -2122,8 +2124,8 @@ router.get('/notifications', verifyManager, async (req, res, next) => {
 // =========================================================================
 function getManagerTenant(req) {
   return req.user?.role === 'superadmin'
-    ? (req.query?.shopId || req.body?.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01')
-    : (req.user?.tenantId || req.tenantId || req.headers['x-tenant-id'] || 'shop_laban_01');
+    ? (req.query?.shopId || req.body?.tenantId)
+    : (req.user?.tenantId || req.tenantId);
 }
 
 router.get('/suppliers', verifyManager, async (req, res, next) => {

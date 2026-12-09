@@ -22,6 +22,7 @@ import superAdminRoutes from './routes/superAdminRoutes.js';
 import billingRoutes from './routes/billingRoutes.js';
 import supportRoutes from './routes/supportRoutes.js';
 import tableRoutes from './routes/tableRoutes.js';
+import publicRoutes from './routes/publicRoutes.js';
 import { attachTenantScope } from './middleware/tenantMiddleware.js';
 import { requireProductionDatabase } from './middleware/dbSafetyMiddleware.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
@@ -105,6 +106,7 @@ app.use('/api/superadmin', superAdminRoutes);
 app.use('/api/billing', billingRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/tables', tableRoutes);
+app.use('/api/public', publicRoutes);
 
 // Serve Frontend static assets & SPA routes (/admin, /manager, /cashier, /orders) in production
 const frontendDist = path.resolve(__dirname, '../../frontend/dist');

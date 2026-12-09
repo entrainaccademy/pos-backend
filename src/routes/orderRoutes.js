@@ -1,4 +1,5 @@
 import express from 'express';
+import { requireTenantContext } from '../middleware/tenantMiddleware.js';
 import mongoose from 'mongoose';
 import fs from 'fs';
 import path from 'path';
@@ -25,6 +26,7 @@ import {
 } from '../realtime/socketServer.js';
 
 const router = express.Router();
+router.use(requireTenantContext);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -322,7 +324,7 @@ router.post('/', authenticateUser, async (req, res, next) => {
 
     // 4. Derive tenant scope strictly from authenticated user & load store settings
     const authUser = req.user;
-    const orderTenantId = authUser?.tenantId || 'shop_laban_01';
+    const orderTenantId = authUser?.tenantId;
 
     const settings = await getEffectiveSettings(orderTenantId);
     const isTableOrderingEnabled = Boolean(settings.enableTableBasedOrdering);
@@ -838,8 +840,8 @@ router.get('/', authenticateUser, async (req, res, next) => {
     const authUser = req.user;
     const queryTenantId =
       callerRole === 'superadmin'
-        ? (req.query.shopId || authUser?.tenantId || 'shop_laban_01')
-        : (authUser?.tenantId || 'shop_laban_01');
+        ? (req.query.shopId || authUser?.tenantId)
+        : (authUser?.tenantId);
 
     if (mongoose.connection.readyState === 1) {
       return await tenantStorage.run({ tenantId: queryTenantId }, async () => {
@@ -973,8 +975,8 @@ router.get('/:orderNumber', authenticateUser, async (req, res, next) => {
     const authUser = req.user;
     const queryTenantId =
       callerRole === 'superadmin'
-        ? (req.query.shopId || authUser?.tenantId || 'shop_laban_01')
-        : (authUser?.tenantId || 'shop_laban_01');
+        ? (req.query.shopId || authUser?.tenantId)
+        : (authUser?.tenantId);
     const tenantFilter = queryTenantId ? { tenantId: queryTenantId } : {};
 
     if (mongoose.connection.readyState === 1) {
@@ -1048,8 +1050,8 @@ router.post('/:id/cancel', authenticateUser, async (req, res, next) => {
     const { reason = 'Order cancelled' } = req.body || {};
     const tenantId =
       req.user?.role === 'superadmin'
-        ? req.body?.tenantId || req.query?.shopId || req.user?.tenantId || 'shop_laban_01'
-        : req.user?.tenantId || 'shop_laban_01';
+        ? req.body?.tenantId || req.query?.shopId || req.user?.tenantId
+        : req.user?.tenantId;
 
     if (mongoose.connection.readyState === 1) {
       return await tenantStorage.run({ tenantId }, async () => {
@@ -1177,8 +1179,8 @@ router.post('/:id/refund', authenticateUser, async (req, res, next) => {
     const { items = null, reason = 'Bill refund processed' } = req.body || {};
     const tenantId =
       req.user?.role === 'superadmin'
-        ? req.body?.tenantId || req.query?.shopId || req.user?.tenantId || 'shop_laban_01'
-        : req.user?.tenantId || 'shop_laban_01';
+        ? req.body?.tenantId || req.query?.shopId || req.user?.tenantId
+        : req.user?.tenantId;
 
     if (mongoose.connection.readyState === 1) {
       return await tenantStorage.run({ tenantId }, async () => {
@@ -1372,8 +1374,8 @@ router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
     const authUser = req.user || decodeAuthToken(req);
     const tenantId =
       authUser?.role === 'superadmin'
-        ? req.body?.tenantId || req.query?.shopId || authUser?.tenantId || 'shop_laban_01'
-        : authUser?.tenantId || 'shop_laban_01';
+        ? req.body?.tenantId || req.query?.shopId || authUser?.tenantId
+        : authUser?.tenantId;
     const settings = await getEffectiveSettings(tenantId);
     const addedByName = authUser?.name || authUser?.email || 'Cashier';
 
@@ -1545,8 +1547,8 @@ router.patch('/:id/status', authenticateUser, async (req, res, next) => {
     const authUser = req.user || decodeAuthToken(req);
     const tenantId =
       authUser?.role === 'superadmin'
-        ? req.body?.tenantId || req.query?.shopId || authUser?.tenantId || 'shop_laban_01'
-        : authUser?.tenantId || 'shop_laban_01';
+        ? req.body?.tenantId || req.query?.shopId || authUser?.tenantId
+        : authUser?.tenantId;
 
     if (mongoose.connection.readyState === 1) {
       return await tenantStorage.run({ tenantId }, async () => {
@@ -1682,8 +1684,8 @@ router.post('/merge', authenticateUser, async (req, res, next) => {
     const authUser = req.user || decodeAuthToken(req);
     const tenantId =
       authUser?.role === 'superadmin'
-        ? req.body?.tenantId || req.query?.shopId || authUser?.tenantId || 'shop_laban_01'
-        : authUser?.tenantId || 'shop_laban_01';
+        ? req.body?.tenantId || req.query?.shopId || authUser?.tenantId
+        : authUser?.tenantId;
     const settings = await getEffectiveSettings(tenantId);
 
     if (mongoose.connection.readyState === 1) {
@@ -1862,8 +1864,8 @@ router.post('/:id/settle', authenticateUser, async (req, res, next) => {
     const authUser = req.user || decodeAuthToken(req);
     const tenantId =
       authUser?.role === 'superadmin'
-        ? req.body?.tenantId || req.query?.shopId || authUser?.tenantId || 'shop_laban_01'
-        : authUser?.tenantId || 'shop_laban_01';
+        ? req.body?.tenantId || req.query?.shopId || authUser?.tenantId
+        : authUser?.tenantId;
 
     const settings = await getEffectiveSettings(tenantId);
     const gstEnabled = settings.gstEnabled !== false;

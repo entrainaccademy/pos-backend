@@ -49,11 +49,14 @@ function matchMemoryTenant(doc, tenantId) {
  */
 export async function validateAndDeductOrderStock({
   items = [],
-  tenantId = 'shop_laban_01',
+  tenantId,
   orderId = null,
   orderNumber = '',
   staffName = 'Cashier',
 }) {
+  if (!tenantId) {
+    throw new InventoryValidationError('A verified tenant is required for stock deduction.', 400);
+  }
   if (!Array.isArray(items) || items.length === 0) {
     return { deductedMovements: [], transactions: [] };
   }
@@ -633,7 +636,7 @@ export async function validateAndDeductOrderStock({
     };
 
     const txPayload = {
-      ...(tenantId ? { tenantId } : {}),
+      tenantId,
       productId: mv.productId,
       ingredientName: mv.ingredientName,
       previousStock: prevStock,
@@ -717,7 +720,10 @@ export async function restoreOrderStock({
   }
 
   const useDb = mongoose.connection.readyState === 1;
-  const effectiveTenant = tenantId || order.tenantId || 'shop_laban_01';
+  const effectiveTenant = tenantId || order.tenantId;
+  if (!effectiveTenant) {
+    throw new InventoryValidationError('A verified tenant is required for stock restoration.', 400);
+  }
 
   if (order.stockRestored) {
     throw new InventoryValidationError(
@@ -891,7 +897,7 @@ export async function restoreOrderStock({
         };
 
         const txPayload = {
-          ...(effectiveTenant ? { tenantId: effectiveTenant } : {}),
+          tenantId: effectiveTenant,
           productId: prod._id || prod.id,
           ingredientName: mv.variantName ? `${prod.name} - ${mv.variantName}` : prod.name,
           previousStock: prevStock,
@@ -994,7 +1000,7 @@ export async function restoreOrderStock({
         };
 
         const txPayload = {
-          ...(effectiveTenant ? { tenantId: effectiveTenant } : {}),
+          tenantId: effectiveTenant,
           productId: prod._id || prod.id,
           ingredientName: prod.name,
           previousStock: prevStock,

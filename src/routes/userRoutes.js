@@ -485,7 +485,7 @@ const ROLE_METADATA = {
 router.get('/roles', requirePermission(PERMISSIONS.ROLES_VIEW), async (req, res, next) => {
   try {
     const isSuperAdmin = req.user?.role === 'superadmin';
-    const userTenant = isSuperAdmin ? (req.query.shopId || null) : (req.user?.tenantId || 'shop_laban_01');
+    const userTenant = isSuperAdmin ? (req.query.shopId || null) : (req.user?.tenantId);
     const canManageRoles =
       isSuperAdmin ||
       req.user?.role === 'admin' ||
@@ -544,7 +544,7 @@ router.get('/', requirePermission(PERMISSIONS.USERS_VIEW), async (req, res, next
   try {
     const { search, role, status } = req.query;
     const isSuperAdmin = req.user?.role === 'superadmin';
-    const userTenant = isSuperAdmin ? (req.query.shopId || null) : (req.user?.tenantId || 'shop_laban_01');
+    const userTenant = isSuperAdmin ? (req.query.shopId || null) : (req.user?.tenantId);
 
     if (mongoose.connection.readyState === 1) {
       const query = {};
@@ -676,8 +676,8 @@ router.post('/', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, n
 
     const userTenant =
       req.user?.role === 'superadmin'
-        ? req.body.tenantId || 'shop_laban_01'
-        : req.user?.tenantId || 'shop_laban_01';
+        ? req.body.tenantId
+        : req.user?.tenantId;
     const userShopName = await resolveUserShopName(userTenant, req.user?.shopName || 'NexPOS');
 
     const defaultJobRole =
@@ -1449,7 +1449,7 @@ router.get('/activity-logs', requirePermission(PERMISSIONS.ACTIVITY_LOGS_VIEW), 
 
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
     const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10) || 100));
-    const userTenant = req.user?.role === 'superadmin' ? (req.query.shopId || null) : (req.user?.tenantId || 'shop_laban_01');
+    const userTenant = req.user?.role === 'superadmin' ? (req.query.shopId || null) : (req.user?.tenantId);
 
     if (mongoose.connection.readyState === 1) {
       const query = {};
