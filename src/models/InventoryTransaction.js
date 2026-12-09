@@ -15,13 +15,11 @@ const inventoryTransactionSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Tenant ID is required'],
       default: 'shop_laban_01',
-      index: true,
     },
     productId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Product',
       required: true,
-      index: true,
     },
     ingredientName: {
       type: String,
@@ -63,13 +61,11 @@ const inventoryTransactionSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Order',
       required: false,
-      index: true,
     },
     orderNumber: {
       type: String,
       default: '',
       trim: true,
-      index: true,
     },
     transactionType: {
       type: String,
@@ -84,7 +80,6 @@ const inventoryTransactionSchema = new mongoose.Schema(
         'Wastage',
       ],
       required: true,
-      index: true,
     },
     reason: {
       type: String,
@@ -104,6 +99,9 @@ const inventoryTransactionSchema = new mongoose.Schema(
 
 inventoryTransactionSchema.index({ tenantId: 1, createdAt: -1 });
 inventoryTransactionSchema.index({ tenantId: 1, orderNumber: 1 });
+inventoryTransactionSchema.index({ tenantId: 1, orderId: 1 }, { sparse: true });
+inventoryTransactionSchema.index({ tenantId: 1, productId: 1, createdAt: -1 });
+inventoryTransactionSchema.index({ tenantId: 1, transactionType: 1, createdAt: -1 });
 
 export const memoryInventoryTransactions = [];
 

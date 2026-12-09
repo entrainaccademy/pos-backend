@@ -208,7 +208,9 @@ function enrichRecipeWithInventory(recipeObj, productByIdMap) {
 
 async function getTenantInventoryMap(tenantId, useDb) {
   if (useDb) {
-    const prods = await Product.find({ tenantId }).lean();
+    const prods = await Product.find({ tenantId })
+      .select('_id name unit cost stockQuantity trackStock')
+      .lean();
     return new Map(prods.map((p) => [String(p._id), p]));
   }
   const prods = memoryProducts.filter(

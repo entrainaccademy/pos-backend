@@ -7,7 +7,6 @@ const expenseSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Tenant ID is required'],
       default: 'shop_laban_01',
-      index: true,
     },
     title: {
       type: String,

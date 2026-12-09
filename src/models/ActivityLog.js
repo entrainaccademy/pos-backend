@@ -6,12 +6,10 @@ const activityLogSchema = new mongoose.Schema(
     tenantId: {
       type: String,
       default: null, // null for platform events, string for shop tenant
-      index: true,
     },
     userId: {
       type: String,
       default: 'system',
-      index: true,
     },
     userName: {
       type: String,
@@ -34,12 +32,10 @@ const activityLogSchema = new mongoose.Schema(
         'system',
       ],
       default: 'system',
-      index: true,
     },
     action: {
       type: String,
       required: true,
-      index: true,
       // e.g., 'USER_CREATED', 'USER_UPDATED', 'USER_STATUS_CHANGED', 'PASSWORD_RESET',
       // 'PRICE_CHANGED', 'STOCK_ADJUSTED', 'DISCOUNT_APPROVED', 'ORDER_REFUNDED',
       // 'ORDER_CANCELLED', 'SETTINGS_UPDATED', 'LOGIN_SUCCESS', 'LOGIN_FAILED'
@@ -83,6 +79,8 @@ const activityLogSchema = new mongoose.Schema(
 
 activityLogSchema.index({ createdAt: -1 });
 activityLogSchema.index({ tenantId: 1, createdAt: -1 });
+activityLogSchema.index({ tenantId: 1, action: 1, createdAt: -1 });
+activityLogSchema.index({ tenantId: 1, userId: 1, createdAt: -1 });
 
 export { activityLogSchema };
 const ActivityLog = createTenantModelProxy('ActivityLog', activityLogSchema);

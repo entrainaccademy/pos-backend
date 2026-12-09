@@ -110,6 +110,9 @@ router.get('/', async (req, res, next) => {
             orderStatus: { $nin: ['COMPLETED', 'CANCELLED', 'REFUNDED'] },
             paymentStatus: { $nin: ['CANCELLED', 'REFUNDED'] },
           })
+            .select(
+              'orderNumber pickupToken billNumber tableId tableNumber tableNames total subtotal discount discountPercent tax taxRate taxPricingType gstEnabled items kotRecords transferHistory mergedFromOrders paymentMethod paymentStatus orderStatus kitchenNotes serviceType createdAt updatedAt'
+            )
             .sort({ createdAt: -1 })
             .lean(),
         ]);

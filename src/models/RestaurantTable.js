@@ -7,7 +7,6 @@ const restaurantTableSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Tenant ID is required'],
       default: 'shop_laban_01',
-      index: true,
     },
     name: {
       type: String,
@@ -88,8 +87,10 @@ const restaurantTableSchema = new mongoose.Schema(
 );
 
 restaurantTableSchema.index({ tenantId: 1, normalizedName: 1 }, { unique: true });
+restaurantTableSchema.index({ tenantId: 1, isActive: 1, section: 1, createdAt: 1, name: 1 });
 restaurantTableSchema.index({ tenantId: 1, isActive: 1, status: 1 });
 restaurantTableSchema.index({ tenantId: 1, section: 1, isActive: 1 });
+restaurantTableSchema.index({ tenantId: 1, mergedWithTableId: 1 }, { sparse: true });
 
 export { restaurantTableSchema };
 const RestaurantTable = createTenantModelProxy('RestaurantTable', restaurantTableSchema);

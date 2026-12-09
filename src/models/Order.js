@@ -8,7 +8,6 @@ const orderSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Tenant ID is required'],
       default: 'shop_laban_01',
-      index: true,
     },
     orderNumber: {
       type: String,
@@ -102,7 +101,6 @@ const orderSchema = new mongoose.Schema(
       type: String,
       required: false,
       trim: true,
-      index: true,
     },
     refundedAmount: {
       type: Number,
@@ -237,6 +235,9 @@ const orderSchema = new mongoose.Schema(
 orderSchema.index({ tenantId: 1, orderNumber: 1 }, { unique: true });
 orderSchema.index({ tenantId: 1, createdAt: -1 });
 orderSchema.index({ tenantId: 1, paymentStatus: 1 });
+orderSchema.index({ tenantId: 1, serviceType: 1, orderStatus: 1, createdAt: -1 });
+orderSchema.index({ tenantId: 1, tableId: 1, orderStatus: 1 });
+orderSchema.index({ tenantId: 1, idempotencyKey: 1 }, { sparse: true });
 
 // Helper to generate a sequential unique order number & pickup token per tenant
 orderSchema.statics.generateNextIdentifiers = async function (tenantId = 'shop_laban_01') {

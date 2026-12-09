@@ -42,7 +42,6 @@ const userSchema = new mongoose.Schema(
     tenantId: {
       type: String,
       default: null, // null for platform superadmin, string (e.g. 'labanwala') for tenant accounts
-      index: true,
     },
     databaseName: {
       type: String,
@@ -206,7 +205,6 @@ userSchema.statics.hashPassword = async function (plainPassword) {
 };
 
 userSchema.index({ tenantId: 1, role: 1, status: 1 });
-userSchema.index({ email: 1 }, { unique: true });
 
 // In-memory users store: ONLY Platform Super Admin, NO demo tenant accounts
 export const memoryUsers = [

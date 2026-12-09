@@ -211,7 +211,7 @@ router.get('/inventory', async (req, res, next) => {
     let products = [];
     if (mongoose.connection.readyState === 1) {
       products = await runInProductTenantScope(queryTenantId, () =>
-        Product.find(inventoryFilter).sort({ category: 1, name: 1 })
+        Product.find(inventoryFilter).select('-__v').sort({ category: 1, name: 1 }).lean()
       );
     } else {
       products = memoryProducts.filter(
@@ -298,7 +298,10 @@ router.get('/', async (req, res, next) => {
           filter.name = { $regex: search, $options: 'i' };
         }
 
-        const products = await Product.find(filter).sort({ category: 1, name: 1 });
+        const products = await Product.find(filter)
+          .select('-stockHistory -__v')
+          .sort({ category: 1, name: 1 })
+          .lean();
         return res.status(200).json({
           success: true,
           source: 'mongodb',

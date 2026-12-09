@@ -100,45 +100,50 @@ router.get('/stats', async (req, res, next) => {
     let totalStaff = 0;
 
     if (mongoose.connection.readyState === 1) {
-      totalShops = await Shop.countDocuments();
-      activeShops = await Shop.countDocuments({ status: 'active' });
-      totalStaff = await MasterUser.countDocuments({ role: { $ne: 'superadmin' } });
+      const [allShops, staffCount] = await Promise.all([
+        Shop.find({}).select('shopId status').lean(),
+        MasterUser.countDocuments({ role: { $ne: 'superadmin' } }),
+      ]);
+      totalShops = allShops.length;
+      activeShops = allShops.filter((s) => s.status === 'active').length;
+      totalStaff = staffCount;
 
-      const allShops = await Shop.find({}).lean();
-
-      // Aggregate orders & revenue across all tenant databases
-      for (const shop of allShops) {
-        try {
-          const tenantDb = getTenantDb(shop.shopId);
-          const ordersColl = tenantDb.collection('orders');
-          const shopOrderCount = await ordersColl.countDocuments();
-          totalOrders += shopOrderCount;
-
-          const revAgg = await ordersColl
-            .aggregate([
-              {
-                $group: {
-                  _id: null,
-                  revenue: {
-                    $sum: {
-                      $cond: [
-                        { $in: [{ $toUpper: { $ifNull: ['$paymentStatus', ''] } }, ['PAID', 'COMPLETED']] },
-                        { $ifNull: ['$total', { $ifNull: ['$totalAmount', 0] }] },
-                        0,
-                      ],
+      // Single parallel aggregation per shop (replaces sequential countDocuments + aggregate loop)
+      const perShopTotals = await Promise.all(
+        allShops.map(async (shop) => {
+          try {
+            const tenantDb = getTenantDb(shop.shopId);
+            const ordersColl = tenantDb.collection('orders');
+            const agg = await ordersColl
+              .aggregate([
+                {
+                  $group: {
+                    _id: null,
+                    ordersCount: { $sum: 1 },
+                    revenue: {
+                      $sum: {
+                        $cond: [
+                          { $in: [{ $toUpper: { $ifNull: ['$paymentStatus', ''] } }, ['PAID', 'COMPLETED']] },
+                          { $ifNull: ['$total', { $ifNull: ['$totalAmount', 0] }] },
+                          0,
+                        ],
+                      },
                     },
                   },
                 },
-              },
-            ])
-            .toArray();
-
-          if (revAgg.length > 0) {
-            totalRevenue += revAgg[0].revenue || 0;
+              ])
+              .toArray();
+            return agg[0] || { ordersCount: 0, revenue: 0 };
+          } catch (shopErr) {
+            console.warn(`[SUPERADMIN_STATS] Error querying shop [${shop.shopId}]:`, shopErr.message);
+            return { ordersCount: 0, revenue: 0 };
           }
-        } catch (shopErr) {
-          console.warn(`[SUPERADMIN_STATS] Error querying shop [${shop.shopId}]:`, shopErr.message);
-        }
+        })
+      );
+
+      for (const t of perShopTotals) {
+        totalOrders += t.ordersCount || 0;
+        totalRevenue += t.revenue || 0;
       }
     } else {
       totalShops = memoryShops.length;
@@ -173,7 +178,22 @@ router.get('/shops', async (req, res, next) => {
     let shops = [];
 
     if (mongoose.connection.readyState === 1) {
-      const dbShops = await Shop.find({}).sort({ createdAt: -1 }).lean();
+      const [dbShops, allMasterUsers] = await Promise.all([
+        Shop.find({}).sort({ createdAt: -1 }).lean(),
+        MasterUser.find({})
+          .select('email tenantId role name phone status')
+          .lean(),
+      ]);
+
+      const masterUsersByTenant = new Map();
+      const masterUserByEmail = new Map();
+      for (const mu of allMasterUsers) {
+        const em = String(mu.email || '').toLowerCase().trim();
+        if (em) masterUserByEmail.set(em, mu);
+        if (mu.role === 'superadmin' || !mu.tenantId) continue;
+        if (!masterUsersByTenant.has(mu.tenantId)) masterUsersByTenant.set(mu.tenantId, []);
+        masterUsersByTenant.get(mu.tenantId).push(mu);
+      }
 
       shops = await Promise.all(
         dbShops.map(async (shop) => {
@@ -184,46 +204,64 @@ router.get('/shops', async (req, res, next) => {
 
           try {
             const tenantDb = getTenantDb(shop.shopId);
-            const ordersColl = tenantDb.collection('orders');
-            ordersCount = await ordersColl.countDocuments();
-
-            const revAgg = await ordersColl
-              .aggregate([
-                {
-                  $group: {
-                    _id: null,
-                    revenue: {
-                      $sum: {
-                        $cond: [
-                          { $in: [{ $toUpper: { $ifNull: ['$paymentStatus', ''] } }, ['PAID', 'COMPLETED']] },
-                          { $ifNull: ['$total', { $ifNull: ['$totalAmount', 0] }] },
-                          0,
-                        ],
+            const [ordersAgg, tenantUsers] = await Promise.all([
+              tenantDb
+                .collection('orders')
+                .aggregate([
+                  {
+                    $group: {
+                      _id: null,
+                      ordersCount: { $sum: 1 },
+                      revenue: {
+                        $sum: {
+                          $cond: [
+                            { $in: [{ $toUpper: { $ifNull: ['$paymentStatus', ''] } }, ['PAID', 'COMPLETED']] },
+                            { $ifNull: ['$total', { $ifNull: ['$totalAmount', 0] }] },
+                            0,
+                          ],
+                        },
                       },
                     },
                   },
-                },
-              ])
-              .toArray();
+                ])
+                .toArray(),
+              tenantDb
+                .collection('users')
+                .find({}, { projection: { _id: 1, email: 1, tenantId: 1, role: 1, name: 1, phone: 1, status: 1 } })
+                .toArray(),
+            ]);
 
-            if (revAgg.length > 0) {
-              revenue = revAgg[0].revenue || 0;
+            if (ordersAgg.length > 0) {
+              ordersCount = ordersAgg[0].ordersCount || 0;
+              revenue = ordersAgg[0].revenue || 0;
             }
 
-            const staffList = await getShopStaffMembers(shop.shopId);
-            staffCount = staffList.length;
+            // Compute exact unique staffCount matching getShopStaffMembers
+            const staffKeys = new Set();
+            for (const mu of masterUsersByTenant.get(shop.shopId) || []) {
+              const key = (mu.email || String(mu._id || '')).toLowerCase().trim();
+              if (key) staffKeys.add(key);
+            }
+            for (const tu of tenantUsers) {
+              if (tu.role === 'superadmin') continue;
+              if (tu.tenantId && tu.tenantId !== shop.shopId) continue;
+              const key = (tu.email || String(tu._id || '')).toLowerCase().trim();
+              if (key) staffKeys.add(key);
+            }
+            staffCount = staffKeys.size;
 
             if (shop.shopAdminEmail) {
-              adminUser = await tenantDb
-                .collection('users')
-                .findOne(
-                  { email: shop.shopAdminEmail },
-                  { projection: { name: 1, email: 1, phone: 1, status: 1 } }
-                );
-              if (!adminUser) {
-                adminUser = await MasterUser.findOne({ email: shop.shopAdminEmail })
-                  .select('name email phone status')
-                  .lean();
+              const targetEmail = String(shop.shopAdminEmail).toLowerCase().trim();
+              const tAdmin = tenantUsers.find((u) => String(u.email || '').toLowerCase().trim() === targetEmail);
+              const matchedAdmin = tAdmin || masterUserByEmail.get(targetEmail) || null;
+              if (matchedAdmin) {
+                adminUser = {
+                  _id: matchedAdmin._id,
+                  name: matchedAdmin.name,
+                  email: matchedAdmin.email,
+                  phone: matchedAdmin.phone,
+                  status: matchedAdmin.status,
+                };
               }
             }
           } catch (shopErr) {

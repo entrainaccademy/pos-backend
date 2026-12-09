@@ -7,7 +7,6 @@ const purchaseSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Tenant ID is required'],
       default: 'shop_laban_01',
-      index: true,
     },
     invoiceNumber: {
       type: String,
@@ -90,6 +89,7 @@ const purchaseSchema = new mongoose.Schema(
 );
 
 purchaseSchema.index({ tenantId: 1, invoiceNumber: 1 });
+purchaseSchema.index({ tenantId: 1, purchaseDate: -1 });
 purchaseSchema.index({ tenantId: 1, createdAt: -1 });
 
 export { purchaseSchema };

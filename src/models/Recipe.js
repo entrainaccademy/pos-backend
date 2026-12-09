@@ -43,7 +43,6 @@ const recipeSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Tenant ID is required'],
       default: 'shop_laban_01',
-      index: true,
     },
     dishName: {
       type: String,
@@ -114,6 +113,8 @@ recipeSchema.index(
   { tenantId: 1, normalizedName: 1 },
   { unique: true }
 );
+recipeSchema.index({ tenantId: 1, status: 1, createdAt: -1 });
+recipeSchema.index({ tenantId: 1, createdAt: -1 });
 
 recipeSchema.pre('validate', function () {
   if (this.dishName) {

@@ -78,21 +78,6 @@ router.get('/stats', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin',
 
     const tenantFilter = (effectiveTenant && effectiveTenant !== 'all') ? { tenantId: effectiveTenant } : {};
 
-    if (mongoose.connection.readyState === 1) {
-      orders = await Order.find(tenantFilter).sort({ createdAt: -1 });
-      products = await Product.find(tenantFilter);
-      expenses = await Expense.find(tenantFilter);
-      shifts = await Shift.find(tenantFilter);
-    } else {
-      orders = (memoryOrders || []).filter((o) => {
-        if (!effectiveTenant || effectiveTenant === 'all') return true;
-        return String(o.tenantId) === String(effectiveTenant);
-      });
-      products = (memoryProducts || []).filter((p) => !effectiveTenant || String(p.tenantId) === String(effectiveTenant));
-      expenses = (memoryExpenses || []).filter((e) => !effectiveTenant || String(e.tenantId) === String(effectiveTenant));
-      shifts = (memoryShifts || []).filter((s) => !effectiveTenant || String(s.tenantId) === String(effectiveTenant));
-    }
-
     // Today's Orders & Metrics
     let todaySales = 0;
     let todayOrdersCount = 0;
@@ -114,7 +99,7 @@ router.get('/stats', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin',
     let totalCovers = 0;
     let onlineOrdersCount = 0;
     let onlineRevenue = 0;
-    const tablesUsedSet = new Set();
+    let tablesUsed = 0;
 
     let yesterdaySales = 0;
     let yesterdayOrdersCount = 0;
@@ -147,98 +132,482 @@ router.get('/stats', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin',
       prev7DaysKeys.push(getKolkataDateKey(d));
     }
 
-    const categoryRevenueMap = {};
-    const productSoldMap = {};
+    let todayExpensesTotal = 0;
+    let lowStockAlerts = 0;
+    let topProducts = [];
+    let topCategories = [];
+    const todayPaymentAllCounts = { UPI: 0, Cash: 0, Card: 0 };
 
-    orders.forEach((ord) => {
-      const ordTotal = Number(ord.total) || 0;
-      const ordDateKey = getKolkataDateKey(ord.createdAt);
-      const paymentStatus = String(ord.paymentStatus || '').toUpperCase();
-      const orderStatus = String(ord.orderStatus || '').toUpperCase();
+    if (mongoose.connection.readyState === 1) {
+      const weekDateKeys = weekDays.map((w) => w.dateKey);
+      const payUpper = { $toUpper: { $ifNull: ['$paymentStatus', ''] } };
+      const ordUpper = { $toUpper: { $ifNull: ['$orderStatus', ''] } };
+      const isCancelledExpr = {
+        $or: [{ $eq: [payUpper, 'CANCELLED'] }, { $eq: [ordUpper, 'CANCELLED'] }],
+      };
+      const isPendingOrUnpaidExpr = {
+        $or: [
+          { $in: [payUpper, ['PENDING', 'UNPAID']] },
+          { $in: [ordUpper, ['DRAFT', 'PENDING']] },
+        ],
+      };
+      const isPaidExpr = {
+        $or: [{ $in: [payUpper, ['PAID', 'COMPLETED']] }, { $eq: [ordUpper, 'COMPLETED'] }],
+      };
+      const dateKeyExpr = {
+        $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Kolkata' },
+      };
+      const ordHourExpr = {
+        $hour: { date: '$createdAt', timezone: 'Asia/Kolkata' },
+      };
+      const orderTotalExpr = { $convert: { input: '$total', to: 'double', onError: 0, onNull: 0 } };
+      const coversInOrderExpr = {
+        $max: [
+          1,
+          {
+            $reduce: {
+              input: { $ifNull: ['$items', []] },
+              initialValue: 0,
+              in: {
+                $add: [
+                  '$$value',
+                  { $convert: { input: '$$this.quantity', to: 'double', onError: 1, onNull: 1 } },
+                ],
+              },
+            },
+          },
+        ],
+      };
+      const svcLowerExpr = { $toLower: { $ifNull: ['$serviceType', ''] } };
+      const isDineInExpr = { $gte: [{ $indexOfCP: [svcLowerExpr, 'dine'] }, 0] };
+      const isDeliveryExpr = { $gte: [{ $indexOfCP: [svcLowerExpr, 'delivery'] }, 0] };
 
-      const isCancelled = paymentStatus === 'CANCELLED' || orderStatus === 'CANCELLED';
-      const isPendingOrUnpaid = paymentStatus === 'PENDING' || paymentStatus === 'UNPAID' || orderStatus === 'DRAFT' || orderStatus === 'PENDING';
-      const isPaid = paymentStatus === 'PAID' || paymentStatus === 'COMPLETED' || orderStatus === 'COMPLETED';
+      const [orderFacetArr, prodAggArr, expAggArr] = await Promise.all([
+        Order.aggregate([
+          { $match: tenantFilter },
+          {
+            $facet: {
+              overall: [
+                {
+                  $group: {
+                    _id: null,
+                    pendingOrdersCount: { $sum: { $cond: [isPendingOrUnpaidExpr, 1, 0] } },
+                    prev7DaysSales: {
+                      $sum: {
+                        $cond: [
+                          { $and: [{ $in: [dateKeyExpr, prev7DaysKeys] }, { $not: [isCancelledExpr] }, isPaidExpr] },
+                          orderTotalExpr,
+                          0,
+                        ],
+                      },
+                    },
+                    last7DaysSales: {
+                      $sum: {
+                        $cond: [
+                          { $and: [{ $in: [dateKeyExpr, weekDateKeys] }, { $not: [isCancelledExpr] }, isPaidExpr] },
+                          orderTotalExpr,
+                          0,
+                        ],
+                      },
+                    },
+                  },
+                },
+              ],
+              weeklyTrend: [
+                {
+                  $match: {
+                    $expr: {
+                      $and: [{ $in: [dateKeyExpr, weekDateKeys] }, { $not: [isCancelledExpr] }, isPaidExpr],
+                    },
+                  },
+                },
+                { $group: { _id: dateKeyExpr, sales: { $sum: orderTotalExpr }, orders: { $sum: 1 } } },
+              ],
+              yesterdayStats: [
+                { $match: { $expr: { $and: [{ $eq: [dateKeyExpr, yesterdayKey] }, { $not: [isCancelledExpr] }] } } },
+                {
+                  $group: {
+                    _id: null,
+                    yesterdaySales: { $sum: orderTotalExpr },
+                    yesterdayOrdersCount: { $sum: 1 },
+                    yesterdayCovers: { $sum: coversInOrderExpr },
+                    yesterdayOnlineOrders: {
+                      $sum: { $cond: [{ $and: [{ $not: [isDineInExpr] }, isDeliveryExpr] }, 1, 0] },
+                    },
+                  },
+                },
+              ],
+              todaySummary: [
+                { $match: { $expr: { $eq: [dateKeyExpr, todayKey] } } },
+                {
+                  $group: {
+                    _id: null,
+                    cancelledOrders: { $sum: { $cond: [isCancelledExpr, 1, 0] } },
+                    activeOrders: {
+                      $sum: { $cond: [{ $and: [{ $not: [isCancelledExpr] }, { $not: [isPaidExpr] }] }, 1, 0] },
+                    },
+                    completedOrders: {
+                      $sum: { $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr] }, 1, 0] },
+                    },
+                    todaySales: {
+                      $sum: { $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr] }, orderTotalExpr, 0] },
+                    },
+                    todayOrdersCount: {
+                      $sum: { $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr] }, 1, 0] },
+                    },
+                    dineInSales: {
+                      $sum: { $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr, isDineInExpr] }, orderTotalExpr, 0] },
+                    },
+                    homeDeliverySales: {
+                      $sum: {
+                        $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr, { $not: [isDineInExpr] }, isDeliveryExpr] }, orderTotalExpr, 0],
+                      },
+                    },
+                    takeawaySales: {
+                      $sum: {
+                        $cond: [
+                          { $and: [{ $not: [isCancelledExpr] }, isPaidExpr, { $not: [isDineInExpr] }, { $not: [isDeliveryExpr] }] },
+                          orderTotalExpr,
+                          0,
+                        ],
+                      },
+                    },
+                    onlineOrdersCount: {
+                      $sum: { $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr, { $not: [isDineInExpr] }, isDeliveryExpr] }, 1, 0] },
+                    },
+                    onlineRevenue: {
+                      $sum: {
+                        $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr, { $not: [isDineInExpr] }, isDeliveryExpr] }, orderTotalExpr, 0],
+                      },
+                    },
+                    totalCovers: {
+                      $sum: { $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr] }, coversInOrderExpr, 0] },
+                    },
+                    todayCash: {
+                      $sum: {
+                        $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr, { $eq: ['$paymentMethod', 'Cash'] }] }, orderTotalExpr, 0],
+                      },
+                    },
+                    todayUPI: {
+                      $sum: {
+                        $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr, { $eq: ['$paymentMethod', 'UPI'] }] }, orderTotalExpr, 0],
+                      },
+                    },
+                    todayCard: {
+                      $sum: {
+                        $cond: [{ $and: [{ $not: [isCancelledExpr] }, isPaidExpr, { $eq: ['$paymentMethod', 'Card'] }] }, orderTotalExpr, 0],
+                      },
+                    },
+                    tablesUsedSet: {
+                      $addToSet: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $not: [isCancelledExpr] },
+                              isPaidExpr,
+                              isDineInExpr,
+                              { $gt: [{ $strLenCP: { $ifNull: ['$tableNumber', ''] } }, 0] },
+                            ],
+                          },
+                          '$tableNumber',
+                          '$$REMOVE',
+                        ],
+                      },
+                    },
+                    allTodayUPI: { $sum: { $cond: [{ $eq: ['$paymentMethod', 'UPI'] }, 1, 0] } },
+                    allTodayCash: { $sum: { $cond: [{ $eq: ['$paymentMethod', 'Cash'] }, 1, 0] } },
+                    allTodayCard: { $sum: { $cond: [{ $eq: ['$paymentMethod', 'Card'] }, 1, 0] } },
+                  },
+                },
+              ],
+              todayHourly: [
+                { $match: { $expr: { $and: [{ $eq: [dateKeyExpr, todayKey] }, { $not: [isCancelledExpr] }, isPaidExpr] } } },
+                { $group: { _id: ordHourExpr, sales: { $sum: orderTotalExpr }, orders: { $sum: 1 } } },
+              ],
+              todayProducts: [
+                { $match: { $expr: { $and: [{ $eq: [dateKeyExpr, todayKey] }, { $not: [isCancelledExpr] }, isPaidExpr] } } },
+                { $unwind: { path: '$items', preserveNullAndEmptyArrays: false } },
+                {
+                  $group: {
+                    _id: '$items.name',
+                    category: { $first: { $ifNull: ['$items.category', 'Dessert'] } },
+                    quantity: {
+                      $sum: {
+                        $cond: [
+                          { $gt: [{ $convert: { input: '$items.quantity', to: 'double', onError: 0, onNull: 0 } }, 0] },
+                          { $convert: { input: '$items.quantity', to: 'double', onError: 0, onNull: 0 } },
+                          1,
+                        ],
+                      },
+                    },
+                    revenue: {
+                      $sum: {
+                        $cond: [
+                          { $gt: [{ $convert: { input: '$items.total', to: 'double', onError: 0, onNull: 0 } }, 0] },
+                          { $convert: { input: '$items.total', to: 'double', onError: 0, onNull: 0 } },
+                          {
+                            $multiply: [
+                              { $convert: { input: '$items.price', to: 'double', onError: 0, onNull: 0 } },
+                              { $convert: { input: '$items.quantity', to: 'double', onError: 0, onNull: 0 } },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  },
+                },
+                { $sort: { revenue: -1, _id: 1 } },
+                { $limit: 5 },
+              ],
+              todayCategories: [
+                { $match: { $expr: { $and: [{ $eq: [dateKeyExpr, todayKey] }, { $not: [isCancelledExpr] }, isPaidExpr] } } },
+                { $unwind: { path: '$items', preserveNullAndEmptyArrays: false } },
+                {
+                  $group: {
+                    _id: { $ifNull: ['$items.category', 'Dessert'] },
+                    revenue: {
+                      $sum: {
+                        $cond: [
+                          { $gt: [{ $convert: { input: '$items.total', to: 'double', onError: 0, onNull: 0 } }, 0] },
+                          { $convert: { input: '$items.total', to: 'double', onError: 0, onNull: 0 } },
+                          {
+                            $multiply: [
+                              { $convert: { input: '$items.price', to: 'double', onError: 0, onNull: 0 } },
+                              { $convert: { input: '$items.quantity', to: 'double', onError: 0, onNull: 0 } },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  },
+                },
+                { $sort: { revenue: -1 } },
+              ],
+            },
+          },
+        ]),
+        Product.aggregate([
+          { $match: tenantFilter },
+          {
+            $match: {
+              $expr: {
+                $or: [
+                  { $eq: ['$isAvailable', false] },
+                  {
+                    $and: [
+                      { $eq: ['$trackStock', true] },
+                      {
+                        $lte: [
+                          { $convert: { input: '$stockQuantity', to: 'double', onError: 0, onNull: 0 } },
+                          { $ifNull: ['$lowStockAlert', 10] },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          { $count: 'count' },
+        ]),
+        Expense.aggregate([
+          {
+            $match: {
+              ...tenantFilter,
+              status: { $ne: 'Rejected' },
+              $expr: {
+                $eq: [{ $dateToString: { format: '%Y-%m-%d', date: '$date', timezone: 'Asia/Kolkata' } }, todayKey],
+              },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              total: { $sum: { $convert: { input: '$amount', to: 'double', onError: 0, onNull: 0 } } },
+            },
+          },
+        ]),
+      ]);
 
-      if (isPendingOrUnpaid) {
-        pendingOrdersCount++;
+      const facet = orderFacetArr[0] || {};
+      const ov = (facet.overall && facet.overall[0]) || {};
+      pendingOrdersCount = ov.pendingOrdersCount || 0;
+      prev7DaysSales = ov.prev7DaysSales || 0;
+      last7DaysSales = ov.last7DaysSales || 0;
+
+      for (const wd of facet.weeklyTrend || []) {
+        const slot = weekDays.find((w) => w.dateKey === wd._id);
+        if (slot) {
+          slot.sales = wd.sales || 0;
+          slot.orders = wd.orders || 0;
+        }
       }
 
-      // Check last 7 days match (Paid/completed orders only)
-      const matchingDay = weekDays.find((wd) => wd.dateKey === ordDateKey);
-      if (matchingDay && !isCancelled && isPaid) {
-        matchingDay.sales += ordTotal;
-        matchingDay.orders += 1;
-        last7DaysSales += ordTotal;
+      const ys = (facet.yesterdayStats && facet.yesterdayStats[0]) || {};
+      yesterdaySales = ys.yesterdaySales || 0;
+      yesterdayOrdersCount = ys.yesterdayOrdersCount || 0;
+      yesterdayCovers = ys.yesterdayCovers || 0;
+      yesterdayOnlineOrders = ys.yesterdayOnlineOrders || 0;
+
+      const ts = (facet.todaySummary && facet.todaySummary[0]) || {};
+      cancelledOrders = ts.cancelledOrders || 0;
+      activeOrders = ts.activeOrders || 0;
+      completedOrders = ts.completedOrders || 0;
+      todaySales = ts.todaySales || 0;
+      todayOrdersCount = ts.todayOrdersCount || 0;
+      dineInSales = ts.dineInSales || 0;
+      homeDeliverySales = ts.homeDeliverySales || 0;
+      takeawaySales = ts.takeawaySales || 0;
+      onlineOrdersCount = ts.onlineOrdersCount || 0;
+      onlineRevenue = ts.onlineRevenue || 0;
+      totalCovers = ts.totalCovers || 0;
+      todayCash = ts.todayCash || 0;
+      todayUPI = ts.todayUPI || 0;
+      todayCard = ts.todayCard || 0;
+      tablesUsed = Array.isArray(ts.tablesUsedSet) ? ts.tablesUsedSet.length : 0;
+      todayPaymentAllCounts.UPI = ts.allTodayUPI || 0;
+      todayPaymentAllCounts.Cash = ts.allTodayCash || 0;
+      todayPaymentAllCounts.Card = ts.allTodayCard || 0;
+
+      for (const hr of facet.todayHourly || []) {
+        if (hourlyMap[hr._id]) {
+          hourlyMap[hr._id].sales = hr.sales || 0;
+          hourlyMap[hr._id].orders = hr.orders || 0;
+        }
       }
 
-      // Check previous 7 days (Paid/completed orders only)
-      if (prev7DaysKeys.includes(ordDateKey) && !isCancelled && isPaid) {
-        prev7DaysSales += ordTotal;
-      }
+      topProducts = (facet.todayProducts || []).map((p) => ({
+        name: p._id,
+        quantity: p.quantity || 0,
+        revenue: p.revenue || 0,
+        category: p.category || 'Dessert',
+      }));
 
-      // Today
-      if (ordDateKey === todayKey) {
-        if (isCancelled) {
-          cancelledOrders++;
-          return;
+      topCategories = (facet.todayCategories || []).map((c) => ({
+        category: c._id,
+        revenue: c.revenue || 0,
+        share: todaySales > 0 ? Math.round((c.revenue / todaySales) * 100) : 0,
+      }));
+
+      lowStockAlerts = (prodAggArr[0] && prodAggArr[0].count) || 0;
+      todayExpensesTotal = (expAggArr[0] && expAggArr[0].total) || 0;
+    } else {
+      orders = (memoryOrders || []).filter((o) => {
+        if (!effectiveTenant || effectiveTenant === 'all') return true;
+        return String(o.tenantId) === String(tenantIdOrAll(effectiveTenant));
+      });
+      function tenantIdOrAll(t) { return t; }
+      products = (memoryProducts || []).filter((p) => !effectiveTenant || String(p.tenantId) === String(effectiveTenant));
+      expenses = (memoryExpenses || []).filter((e) => !effectiveTenant || String(e.tenantId) === String(effectiveTenant));
+
+      const tablesUsedSet = new Set();
+      const categoryRevenueMap = {};
+      const productSoldMap = {};
+
+      orders.forEach((ord) => {
+        const ordTotal = Number(ord.total) || 0;
+        const ordDateKey = getKolkataDateKey(ord.createdAt);
+        const paymentStatus = String(ord.paymentStatus || '').toUpperCase();
+        const orderStatus = String(ord.orderStatus || '').toUpperCase();
+
+        const isCancelled = paymentStatus === 'CANCELLED' || orderStatus === 'CANCELLED';
+        const isPendingOrUnpaid = paymentStatus === 'PENDING' || paymentStatus === 'UNPAID' || orderStatus === 'DRAFT' || orderStatus === 'PENDING';
+        const isPaid = paymentStatus === 'PAID' || paymentStatus === 'COMPLETED' || orderStatus === 'COMPLETED';
+
+        if (isPendingOrUnpaid) pendingOrdersCount++;
+
+        const matchingDay = weekDays.find((wd) => wd.dateKey === ordDateKey);
+        if (matchingDay && !isCancelled && isPaid) {
+          matchingDay.sales += ordTotal;
+          matchingDay.orders += 1;
+          last7DaysSales += ordTotal;
+        }
+        if (prev7DaysKeys.includes(ordDateKey) && !isCancelled && isPaid) {
+          prev7DaysSales += ordTotal;
         }
 
-        if (!isPaid) {
-          activeOrders++;
-          return;
-        }
+        if (ordDateKey === todayKey) {
+          if (ord.paymentMethod === 'UPI') todayPaymentAllCounts.UPI += 1;
+          else if (ord.paymentMethod === 'Cash') todayPaymentAllCounts.Cash += 1;
+          else if (ord.paymentMethod === 'Card') todayPaymentAllCounts.Card += 1;
 
-        todaySales += ordTotal;
-        todayOrdersCount += 1;
-        completedOrders++;
-
-        const sType = String(ord.serviceType || '').toLowerCase();
-        if (sType.includes('dine')) {
-          dineInSales += ordTotal;
-          if (ord.tableNumber) tablesUsedSet.add(ord.tableNumber);
-        } else if (sType.includes('delivery')) {
-          homeDeliverySales += ordTotal;
-          onlineOrdersCount++;
-          onlineRevenue += ordTotal;
-        } else {
-          takeawaySales += ordTotal;
-        }
-
-        const coversInOrder = (ord.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
-        totalCovers += Math.max(1, coversInOrder);
-
-        if (ord.paymentMethod === 'Cash') todayCash += ordTotal;
-        else if (ord.paymentMethod === 'UPI') todayUPI += ordTotal;
-        else if (ord.paymentMethod === 'Card') todayCard += ordTotal;
-
-        const ordHour = new Date(ord.createdAt).getHours();
-        if (hourlyMap[ordHour]) {
-          hourlyMap[ordHour].sales += ordTotal;
-          hourlyMap[ordHour].orders += 1;
-        }
-
-        // Aggregate items
-        (ord.items || []).forEach((item) => {
-          const cat = item.category || 'Dessert';
-          categoryRevenueMap[cat] = (categoryRevenueMap[cat] || 0) + (Number(item.total) || item.price * item.quantity);
-
-          const pName = item.name;
-          if (!productSoldMap[pName]) {
-            productSoldMap[pName] = { name: pName, quantity: 0, revenue: 0, category: cat };
+          if (isCancelled) {
+            cancelledOrders++;
+            return;
           }
-          productSoldMap[pName].quantity += Number(item.quantity) || 1;
-          productSoldMap[pName].revenue += Number(item.total) || item.price * item.quantity;
-        });
-      } else if (ordDateKey === yesterdayKey && !isCancelled) {
-        yesterdaySales += ordTotal;
-        yesterdayOrdersCount += 1;
-        const coversInOrder = (ord.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
-        yesterdayCovers += Math.max(1, coversInOrder);
-        const sType = String(ord.serviceType || '').toLowerCase();
-        if (sType.includes('delivery')) yesterdayOnlineOrders++;
-      }
-    });
+          if (!isPaid) {
+            activeOrders++;
+            return;
+          }
+
+          todaySales += ordTotal;
+          todayOrdersCount += 1;
+          completedOrders++;
+
+          const sType = String(ord.serviceType || '').toLowerCase();
+          if (sType.includes('dine')) {
+            dineInSales += ordTotal;
+            if (ord.tableNumber) tablesUsedSet.add(ord.tableNumber);
+          } else if (sType.includes('delivery')) {
+            homeDeliverySales += ordTotal;
+            onlineOrdersCount++;
+            onlineRevenue += ordTotal;
+          } else {
+            takeawaySales += ordTotal;
+          }
+
+          const coversInOrder = (ord.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
+          totalCovers += Math.max(1, coversInOrder);
+
+          if (ord.paymentMethod === 'Cash') todayCash += ordTotal;
+          else if (ord.paymentMethod === 'UPI') todayUPI += ordTotal;
+          else if (ord.paymentMethod === 'Card') todayCard += ordTotal;
+
+          const ordHour = new Date(ord.createdAt).getHours();
+          if (hourlyMap[ordHour]) {
+            hourlyMap[ordHour].sales += ordTotal;
+            hourlyMap[ordHour].orders += 1;
+          }
+
+          (ord.items || []).forEach((item) => {
+            const cat = item.category || 'Dessert';
+            categoryRevenueMap[cat] = (categoryRevenueMap[cat] || 0) + (Number(item.total) || item.price * item.quantity);
+
+            const pName = item.name;
+            if (!productSoldMap[pName]) {
+              productSoldMap[pName] = { name: pName, quantity: 0, revenue: 0, category: cat };
+            }
+            productSoldMap[pName].quantity += Number(item.quantity) || 1;
+            productSoldMap[pName].revenue += Number(item.total) || item.price * item.quantity;
+          });
+        } else if (ordDateKey === yesterdayKey && !isCancelled) {
+          yesterdaySales += ordTotal;
+          yesterdayOrdersCount += 1;
+          const coversInOrder = (ord.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
+          yesterdayCovers += Math.max(1, coversInOrder);
+          const sType = String(ord.serviceType || '').toLowerCase();
+          if (sType.includes('delivery')) yesterdayOnlineOrders++;
+        }
+      });
+
+      tablesUsed = tablesUsedSet.size;
+      todayExpensesTotal = expenses
+        .filter((exp) => getKolkataDateKey(exp.date) === todayKey && exp.status !== 'Rejected')
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      lowStockAlerts = products.filter(
+        (p) => p.isAvailable === false || (p.trackStock && Number(p.stockQuantity) <= Number(p.lowStockAlert || 10))
+      ).length;
+      topProducts = Object.values(productSoldMap)
+        .sort((a, b) => b.revenue - a.revenue)
+        .slice(0, 5);
+      topCategories = Object.entries(categoryRevenueMap)
+        .map(([cat, rev]) => ({
+          category: cat,
+          revenue: rev,
+          share: todaySales > 0 ? Math.round((rev / todaySales) * 100) : 0,
+        }))
+        .sort((a, b) => b.revenue - a.revenue);
+    }
 
     // Calculate Peak Hour
     let peakHour = '—';
@@ -260,7 +629,6 @@ router.get('/stats', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin',
     const onlineGrowth = yesterdayOnlineOrders > 0 ? Math.round(((onlineOrdersCount - yesterdayOnlineOrders) / yesterdayOnlineOrders) * 100) : 0;
 
     const revPerCover = totalCovers > 0 ? Math.round((todaySales / totalCovers) * 100) / 100 : 0;
-    const tablesUsed = tablesUsedSet.size;
     const totalTables = 12;
     const turnoverRate = tablesUsed > 0 ? `${(Math.round((completedOrders / Math.max(1, tablesUsed)) * 10) / 10)}x` : '0x';
     const turnoverGrowth = 0;
@@ -298,34 +666,10 @@ router.get('/stats', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin',
       ],
     };
 
-    // Expenses for today
-    const todayExpensesTotal = expenses
-      .filter((exp) => getKolkataDateKey(exp.date) === todayKey && exp.status !== 'Rejected')
-      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-
     // Food Cost estimate: ~35% of today's sales
     const estimatedCOGS = Math.round(todaySales * 0.35);
     const estimatedProfit = Math.max(0, todaySales - estimatedCOGS - todayExpensesTotal);
     const averageOrderValue = todayOrdersCount > 0 ? Math.round(todaySales / todayOrdersCount) : 0;
-
-    // Inventory Alerts
-    const lowStockAlerts = products.filter(
-      (p) => p.isAvailable === false || (p.trackStock && Number(p.stockQuantity) <= Number(p.lowStockAlert || 10))
-    ).length;
-
-    // Top Selling Products sorted by revenue
-    const topProducts = Object.values(productSoldMap)
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 5);
-
-    // Categories Breakdown
-    const topCategories = Object.entries(categoryRevenueMap)
-      .map(([cat, rev]) => ({
-        category: cat,
-        revenue: rev,
-        share: todaySales > 0 ? Math.round((rev / todaySales) * 100) : 0,
-      }))
-      .sort((a, b) => b.revenue - a.revenue);
 
     res.status(200).json({
       success: true,
@@ -395,9 +739,9 @@ router.get('/stats', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin',
           topProducts,
           topCategories,
           paymentBreakdown: [
-            { method: 'UPI', amount: todayUPI, count: orders.filter((o) => getKolkataDateKey(o.createdAt) === todayKey && o.paymentMethod === 'UPI').length },
-            { method: 'Cash', amount: todayCash, count: orders.filter((o) => getKolkataDateKey(o.createdAt) === todayKey && o.paymentMethod === 'Cash').length },
-            { method: 'Card', amount: todayCard, count: orders.filter((o) => getKolkataDateKey(o.createdAt) === todayKey && o.paymentMethod === 'Card').length },
+            { method: 'UPI', amount: todayUPI, count: todayPaymentAllCounts.UPI },
+            { method: 'Cash', amount: todayCash, count: todayPaymentAllCounts.Cash },
+            { method: 'Card', amount: todayCard, count: todayPaymentAllCounts.Card },
           ],
         },
       },
@@ -429,39 +773,6 @@ router.get('/reports', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin
     const scopedTenantId = effectiveTenant && effectiveTenant !== 'all' ? effectiveTenant : null;
     const tenantFilter = scopedTenantId ? { tenantId: scopedTenantId } : {};
 
-    let orders = [];
-    let expenses = [];
-
-    if (mongoose.connection.readyState === 1) {
-      await tenantStorage.run({ tenantId: scopedTenantId, user: req.user }, async () => {
-        orders = await Order.find(tenantFilter).sort({ createdAt: -1 });
-        expenses = await Expense.find(tenantFilter);
-      });
-    } else {
-      orders = (memoryOrders || []).filter(
-        (o) => !scopedTenantId || String(o.tenantId || '') === String(scopedTenantId)
-      );
-      expenses = (memoryExpenses || []).filter(
-        (e) => !scopedTenantId || String(e.tenantId || '') === String(scopedTenantId)
-      );
-    }
-
-    // Filter by Date Range if provided
-    let filteredOrders = orders.filter((ord) => {
-      if (startDate) {
-        const ordDate = new Date(ord.createdAt);
-        if (ordDate < new Date(startDate)) return false;
-      }
-      if (endDate) {
-        const ordDate = new Date(ord.createdAt);
-        if (ordDate > new Date(endDate + 'T23:59:59.999Z')) return false;
-      }
-      if (paymentMethod && paymentMethod !== 'All' && ord.paymentMethod !== paymentMethod) {
-        return false;
-      }
-      return true;
-    });
-
     let reportRows = [];
     let summary = {
       grossSales: 0,
@@ -474,155 +785,414 @@ router.get('/reports', verifyRoles(['manager', 'admin', 'shopadmin', 'superadmin
       estimatedProfit: 0,
     };
 
-    filteredOrders.forEach((ord) => {
-      if (ord.paymentStatus === 'CANCELLED' || ord.orderStatus === 'CANCELLED') {
-        summary.refunds += Number(ord.total) || 0;
-        return;
-      }
-      summary.grossSales += (Number(ord.subtotal) || 0);
-      summary.discounts += (Number(ord.discount) || 0);
-      summary.taxes += (Number(ord.tax) || 0);
-      summary.netSales += (Number(ord.total) || 0);
-      summary.orderCount += 1;
-    });
+    if (mongoose.connection.readyState === 1) {
+      await tenantStorage.run({ tenantId: scopedTenantId, user: req.user }, async () => {
+        const filteredMatch = { ...tenantFilter };
+        if (startDate || endDate) {
+          filteredMatch.createdAt = {};
+          if (startDate) filteredMatch.createdAt.$gte = new Date(startDate);
+          if (endDate) filteredMatch.createdAt.$lte = new Date(endDate + 'T23:59:59.999Z');
+        }
+        if (paymentMethod && paymentMethod !== 'All') {
+          filteredMatch.paymentMethod = paymentMethod;
+        }
 
-    summary.totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-    summary.estimatedProfit = Math.max(0, summary.netSales - Math.round(summary.netSales * 0.35) - summary.totalExpenses);
-
-    // Generate specific report structure based on requested report type
-    switch (type) {
-      case 'product_wise': {
-        const prodMap = {};
-        filteredOrders.forEach((ord) => {
-          if (ord.paymentStatus === 'CANCELLED') return;
-          (ord.items || []).forEach((item) => {
-            if (!prodMap[item.name]) {
-              prodMap[item.name] = {
-                productName: item.name,
-                category: item.category || 'Dessert',
-                quantitySold: 0,
-                unitPrice: item.price,
-                totalRevenue: 0,
-              };
-            }
-            prodMap[item.name].quantitySold += item.quantity || 1;
-            prodMap[item.name].totalRevenue += (item.price * item.quantity);
-          });
-        });
-        reportRows = Object.values(prodMap).sort((a, b) => b.totalRevenue - a.totalRevenue);
-        break;
-      }
-
-      case 'category_wise': {
-        const catMap = {};
-        filteredOrders.forEach((ord) => {
-          if (ord.paymentStatus === 'CANCELLED') return;
-          (ord.items || []).forEach((item) => {
-            const cat = item.category || 'Dessert';
-            if (!catMap[cat]) {
-              catMap[cat] = { category: cat, itemsSold: 0, revenue: 0 };
-            }
-            catMap[cat].itemsSold += item.quantity || 1;
-            catMap[cat].revenue += (item.price * item.quantity);
-          });
-        });
-        reportRows = Object.values(catMap);
-        break;
-      }
-
-      case 'payment_method': {
-        const pmMap = {
-          UPI: { method: 'UPI', orders: 0, total: 0 },
-          Cash: { method: 'Cash', orders: 0, total: 0 },
-          Card: { method: 'Card', orders: 0, total: 0 },
+        const isCancelledPayOrOrd = {
+          $or: [{ $eq: ['$paymentStatus', 'CANCELLED'] }, { $eq: ['$orderStatus', 'CANCELLED'] }],
         };
-        filteredOrders.forEach((ord) => {
-          if (ord.paymentStatus === 'CANCELLED') return;
-          const pm = ord.paymentMethod || 'UPI';
-          if (!pmMap[pm]) pmMap[pm] = { method: pm, orders: 0, total: 0 };
-          pmMap[pm].orders += 1;
-          pmMap[pm].total += (Number(ord.total) || 0);
-        });
-        reportRows = Object.values(pmMap);
-        break;
-      }
+        const isNotCancelledPay = { $ne: ['$paymentStatus', 'CANCELLED'] };
+        const num = (expr) => ({ $convert: { input: expr, to: 'double', onError: 0, onNull: 0 } });
 
-      case 'discounts': {
-        reportRows = filteredOrders
-          .filter((o) => (Number(o.discount) || 0) > 0)
-          .map((o) => ({
-            orderNumber: o.orderNumber,
-            date: o.createdAt,
-            serviceType: o.serviceType,
-            subtotal: o.subtotal,
-            discount: o.discount,
-            discountPercent: o.discountPercent,
-            totalPaid: o.total,
-          }));
-        break;
-      }
+        let rowsPipeline = [];
+        switch (type) {
+          case 'product_wise':
+            rowsPipeline = [
+              { $match: { $expr: isNotCancelledPay } },
+              { $unwind: { path: '$items', preserveNullAndEmptyArrays: false } },
+              {
+                $group: {
+                  _id: '$items.name',
+                  category: { $first: { $ifNull: ['$items.category', 'Dessert'] } },
+                  unitPrice: { $first: '$items.price' },
+                  quantitySold: { $sum: { $ifNull: ['$items.quantity', 1] } },
+                  totalRevenue: {
+                    $sum: { $multiply: [num('$items.price'), { $ifNull: ['$items.quantity', 0] }] },
+                  },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  productName: '$_id',
+                  category: 1,
+                  quantitySold: 1,
+                  unitPrice: 1,
+                  totalRevenue: 1,
+                },
+              },
+              { $sort: { totalRevenue: -1, productName: 1 } },
+            ];
+            break;
 
-      case 'refunds_cancellations': {
-        reportRows = orders
-          .filter((o) => o.paymentStatus === 'CANCELLED' || o.orderStatus === 'CANCELLED')
-          .map((o) => ({
+          case 'category_wise':
+            rowsPipeline = [
+              { $match: { $expr: isNotCancelledPay } },
+              { $unwind: { path: '$items', preserveNullAndEmptyArrays: false } },
+              {
+                $group: {
+                  _id: { $ifNull: ['$items.category', 'Dessert'] },
+                  itemsSold: { $sum: { $ifNull: ['$items.quantity', 1] } },
+                  revenue: {
+                    $sum: { $multiply: [num('$items.price'), { $ifNull: ['$items.quantity', 0] }] },
+                  },
+                },
+              },
+              { $project: { _id: 0, category: '$_id', itemsSold: 1, revenue: 1 } },
+            ];
+            break;
+
+          case 'payment_method':
+            rowsPipeline = [
+              { $match: { $expr: isNotCancelledPay } },
+              {
+                $group: {
+                  _id: { $ifNull: ['$paymentMethod', 'UPI'] },
+                  orders: { $sum: 1 },
+                  total: { $sum: num('$total') },
+                },
+              },
+              { $project: { _id: 0, method: '$_id', orders: 1, total: 1 } },
+            ];
+            break;
+
+          case 'discounts':
+            rowsPipeline = [
+              { $match: { discount: { $gt: 0 } } },
+              { $sort: { createdAt: -1 } },
+              {
+                $project: {
+                  _id: 0,
+                  orderNumber: 1,
+                  date: '$createdAt',
+                  serviceType: 1,
+                  subtotal: 1,
+                  discount: 1,
+                  discountPercent: 1,
+                  totalPaid: '$total',
+                },
+              },
+            ];
+            break;
+
+          case 'tax_gst':
+            rowsPipeline = [
+              { $match: { $expr: isNotCancelledPay } },
+              { $sort: { createdAt: -1 } },
+              {
+                $project: {
+                  _id: 0,
+                  orderNumber: 1,
+                  date: '$createdAt',
+                  taxableSubtotal: { $subtract: ['$subtotal', { $ifNull: ['$discount', 0] }] },
+                  gstRate: {
+                    $concat: [
+                      {
+                        $toString: {
+                          $cond: [{ $gt: [{ $ifNull: ['$taxRate', 0] }, 0] }, '$taxRate', 5],
+                        },
+                      },
+                      '%',
+                    ],
+                  },
+                  taxAmount: '$tax',
+                  pricingType: { $ifNull: ['$taxPricingType', 'exclusive'] },
+                  totalWithTax: '$total',
+                },
+              },
+            ];
+            break;
+
+          case 'refunds_cancellations':
+            // Handled via top-level query (original code did not apply date/paymentMethod filter to refunds_cancellations)
+            rowsPipeline = null;
+            break;
+
+          case 'daily_sales':
+          default:
+            rowsPipeline = [
+              {
+                $group: {
+                  _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Kolkata' } },
+                  ordersCount: { $sum: { $cond: [isNotCancelledPay, 1, 0] } },
+                  gross: { $sum: { $cond: [isNotCancelledPay, { $ifNull: ['$subtotal', 0] }, 0] } },
+                  discounts: { $sum: { $cond: [isNotCancelledPay, { $ifNull: ['$discount', 0] }, 0] } },
+                  taxes: { $sum: { $cond: [isNotCancelledPay, { $ifNull: ['$tax', 0] }, 0] } },
+                  net: { $sum: { $cond: [isNotCancelledPay, { $ifNull: ['$total', 0] }, 0] } },
+                  cash: {
+                    $sum: {
+                      $cond: [{ $and: [isNotCancelledPay, { $eq: ['$paymentMethod', 'Cash'] }] }, '$total', 0],
+                    },
+                  },
+                  upi: {
+                    $sum: {
+                      $cond: [{ $and: [isNotCancelledPay, { $eq: ['$paymentMethod', 'UPI'] }] }, '$total', 0],
+                    },
+                  },
+                  card: {
+                    $sum: {
+                      $cond: [{ $and: [isNotCancelledPay, { $eq: ['$paymentMethod', 'Card'] }] }, '$total', 0],
+                    },
+                  },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  date: '$_id',
+                  ordersCount: 1,
+                  gross: 1,
+                  discounts: 1,
+                  taxes: 1,
+                  net: 1,
+                  cash: 1,
+                  upi: 1,
+                  card: 1,
+                },
+              },
+              { $sort: { date: -1 } },
+            ];
+            break;
+        }
+
+        const facetStages = {
+          summary: [
+            {
+              $group: {
+                _id: null,
+                grossSales: { $sum: { $cond: [isCancelledPayOrOrd, 0, num('$subtotal')] } },
+                discounts: { $sum: { $cond: [isCancelledPayOrOrd, 0, num('$discount')] } },
+                taxes: { $sum: { $cond: [isCancelledPayOrOrd, 0, num('$tax')] } },
+                refunds: { $sum: { $cond: [isCancelledPayOrOrd, num('$total'), 0] } },
+                netSales: { $sum: { $cond: [isCancelledPayOrOrd, 0, num('$total')] } },
+                orderCount: { $sum: { $cond: [isCancelledPayOrOrd, 0, 1] } },
+              },
+            },
+          ],
+        };
+        if (rowsPipeline) {
+          facetStages.rows = rowsPipeline;
+        }
+
+        const tasks = [
+          Order.aggregate([
+            { $match: filteredMatch },
+            { $facet: facetStages },
+          ]),
+          Expense.aggregate([
+            { $match: tenantFilter },
+            {
+              $group: {
+                _id: null,
+                totalExpenses: { $sum: num('$amount') },
+              },
+            },
+          ]),
+        ];
+
+        if (type === 'refunds_cancellations') {
+          tasks.push(
+            Order.find({
+              ...tenantFilter,
+              $or: [{ paymentStatus: 'CANCELLED' }, { orderStatus: 'CANCELLED' }],
+            })
+              .select('orderNumber createdAt total notes paymentMethod')
+              .sort({ createdAt: -1 })
+              .lean()
+          );
+        }
+
+        const [orderFacetArr, expAggArr, refundDocs] = await Promise.all(tasks);
+        const facet = orderFacetArr[0] || {};
+        const sm = (facet.summary && facet.summary[0]) || {};
+
+        summary.grossSales = sm.grossSales || 0;
+        summary.discounts = sm.discounts || 0;
+        summary.taxes = sm.taxes || 0;
+        summary.refunds = sm.refunds || 0;
+        summary.netSales = sm.netSales || 0;
+        summary.orderCount = sm.orderCount || 0;
+        summary.totalExpenses = (expAggArr[0] && expAggArr[0].totalExpenses) || 0;
+        summary.estimatedProfit = Math.max(
+          0,
+          summary.netSales - Math.round(summary.netSales * 0.35) - summary.totalExpenses
+        );
+
+        if (type === 'payment_method') {
+          const pmMap = {
+            UPI: { method: 'UPI', orders: 0, total: 0 },
+            Cash: { method: 'Cash', orders: 0, total: 0 },
+            Card: { method: 'Card', orders: 0, total: 0 },
+          };
+          for (const row of facet.rows || []) {
+            pmMap[row.method] = row;
+          }
+          reportRows = Object.values(pmMap);
+        } else if (type === 'refunds_cancellations') {
+          reportRows = (refundDocs || []).map((o) => ({
             orderNumber: o.orderNumber,
             date: o.createdAt,
             totalRefunded: o.total,
             reason: o.notes || 'Customer cancelled bill',
             paymentMethod: o.paymentMethod,
           }));
-        break;
-      }
+        } else {
+          reportRows = facet.rows || [];
+        }
+      });
+    } else {
+      const orders = (memoryOrders || []).filter(
+        (o) => !scopedTenantId || String(o.tenantId || '') === String(scopedTenantId)
+      );
+      const expenses = (memoryExpenses || []).filter(
+        (e) => !scopedTenantId || String(e.tenantId || '') === String(scopedTenantId)
+      );
 
-      case 'tax_gst': {
-        reportRows = filteredOrders
-          .filter((o) => o.paymentStatus !== 'CANCELLED')
-          .map((o) => ({
-            orderNumber: o.orderNumber,
-            date: o.createdAt,
-            taxableSubtotal: o.subtotal - (o.discount || 0),
-            gstRate: `${o.taxRate || 5}%`,
-            taxAmount: o.tax,
-            pricingType: o.taxPricingType || 'exclusive',
-            totalWithTax: o.total,
-          }));
-        break;
-      }
+      const filteredOrders = orders.filter((ord) => {
+        if (startDate && new Date(ord.createdAt) < new Date(startDate)) return false;
+        if (endDate && new Date(ord.createdAt) > new Date(endDate + 'T23:59:59.999Z')) return false;
+        if (paymentMethod && paymentMethod !== 'All' && ord.paymentMethod !== paymentMethod) return false;
+        return true;
+      });
 
-      case 'daily_sales':
-      default: {
-        // Group by Date
-        const dayMap = {};
-        filteredOrders.forEach((ord) => {
-          const dKey = getKolkataDateKey(ord.createdAt);
-          if (!dayMap[dKey]) {
-            dayMap[dKey] = {
-              date: dKey,
-              ordersCount: 0,
-              gross: 0,
-              discounts: 0,
-              taxes: 0,
-              net: 0,
-              cash: 0,
-              upi: 0,
-              card: 0,
-            };
-          }
-          if (ord.paymentStatus !== 'CANCELLED') {
-            dayMap[dKey].ordersCount += 1;
-            dayMap[dKey].gross += (ord.subtotal || 0);
-            dayMap[dKey].discounts += (ord.discount || 0);
-            dayMap[dKey].taxes += (ord.tax || 0);
-            dayMap[dKey].net += (ord.total || 0);
+      filteredOrders.forEach((ord) => {
+        if (ord.paymentStatus === 'CANCELLED' || ord.orderStatus === 'CANCELLED') {
+          summary.refunds += Number(ord.total) || 0;
+          return;
+        }
+        summary.grossSales += Number(ord.subtotal) || 0;
+        summary.discounts += Number(ord.discount) || 0;
+        summary.taxes += Number(ord.tax) || 0;
+        summary.netSales += Number(ord.total) || 0;
+        summary.orderCount += 1;
+      });
 
-            if (ord.paymentMethod === 'Cash') dayMap[dKey].cash += ord.total;
-            else if (ord.paymentMethod === 'UPI') dayMap[dKey].upi += ord.total;
-            else if (ord.paymentMethod === 'Card') dayMap[dKey].card += ord.total;
-          }
-        });
-        reportRows = Object.values(dayMap).sort((a, b) => b.date.localeCompare(a.date));
-        break;
+      summary.totalExpenses = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      summary.estimatedProfit = Math.max(0, summary.netSales - Math.round(summary.netSales * 0.35) - summary.totalExpenses);
+
+      switch (type) {
+        case 'product_wise': {
+          const prodMap = {};
+          filteredOrders.forEach((ord) => {
+            if (ord.paymentStatus === 'CANCELLED') return;
+            (ord.items || []).forEach((item) => {
+              if (!prodMap[item.name]) {
+                prodMap[item.name] = {
+                  productName: item.name,
+                  category: item.category || 'Dessert',
+                  quantitySold: 0,
+                  unitPrice: item.price,
+                  totalRevenue: 0,
+                };
+              }
+              prodMap[item.name].quantitySold += item.quantity || 1;
+              prodMap[item.name].totalRevenue += item.price * item.quantity;
+            });
+          });
+          reportRows = Object.values(prodMap).sort((a, b) => b.totalRevenue - a.totalRevenue);
+          break;
+        }
+        case 'category_wise': {
+          const catMap = {};
+          filteredOrders.forEach((ord) => {
+            if (ord.paymentStatus === 'CANCELLED') return;
+            (ord.items || []).forEach((item) => {
+              const cat = item.category || 'Dessert';
+              if (!catMap[cat]) catMap[cat] = { category: cat, itemsSold: 0, revenue: 0 };
+              catMap[cat].itemsSold += item.quantity || 1;
+              catMap[cat].revenue += item.price * item.quantity;
+            });
+          });
+          reportRows = Object.values(catMap);
+          break;
+        }
+        case 'payment_method': {
+          const pmMap = {
+            UPI: { method: 'UPI', orders: 0, total: 0 },
+            Cash: { method: 'Cash', orders: 0, total: 0 },
+            Card: { method: 'Card', orders: 0, total: 0 },
+          };
+          filteredOrders.forEach((ord) => {
+            if (ord.paymentStatus === 'CANCELLED') return;
+            const pm = ord.paymentMethod || 'UPI';
+            if (!pmMap[pm]) pmMap[pm] = { method: pm, orders: 0, total: 0 };
+            pmMap[pm].orders += 1;
+            pmMap[pm].total += Number(ord.total) || 0;
+          });
+          reportRows = Object.values(pmMap);
+          break;
+        }
+        case 'discounts': {
+          reportRows = filteredOrders
+            .filter((o) => (Number(o.discount) || 0) > 0)
+            .map((o) => ({
+              orderNumber: o.orderNumber,
+              date: o.createdAt,
+              serviceType: o.serviceType,
+              subtotal: o.subtotal,
+              discount: o.discount,
+              discountPercent: o.discountPercent,
+              totalPaid: o.total,
+            }));
+          break;
+        }
+        case 'refunds_cancellations': {
+          reportRows = orders
+            .filter((o) => o.paymentStatus === 'CANCELLED' || o.orderStatus === 'CANCELLED')
+            .map((o) => ({
+              orderNumber: o.orderNumber,
+              date: o.createdAt,
+              totalRefunded: o.total,
+              reason: o.notes || 'Customer cancelled bill',
+              paymentMethod: o.paymentMethod,
+            }));
+          break;
+        }
+        case 'tax_gst': {
+          reportRows = filteredOrders
+            .filter((o) => o.paymentStatus !== 'CANCELLED')
+            .map((o) => ({
+              orderNumber: o.orderNumber,
+              date: o.createdAt,
+              taxableSubtotal: o.subtotal - (o.discount || 0),
+              gstRate: `${o.taxRate || 5}%`,
+              taxAmount: o.tax,
+              pricingType: o.taxPricingType || 'exclusive',
+              totalWithTax: o.total,
+            }));
+          break;
+        }
+        case 'daily_sales':
+        default: {
+          const dayMap = {};
+          filteredOrders.forEach((ord) => {
+            const dKey = getKolkataDateKey(ord.createdAt);
+            if (!dayMap[dKey]) {
+              dayMap[dKey] = { date: dKey, ordersCount: 0, gross: 0, discounts: 0, taxes: 0, net: 0, cash: 0, upi: 0, card: 0 };
+            }
+            if (ord.paymentStatus !== 'CANCELLED') {
+              dayMap[dKey].ordersCount += 1;
+              dayMap[dKey].gross += ord.subtotal || 0;
+              dayMap[dKey].discounts += ord.discount || 0;
+              dayMap[dKey].taxes += ord.tax || 0;
+              dayMap[dKey].net += ord.total || 0;
+              if (ord.paymentMethod === 'Cash') dayMap[dKey].cash += ord.total;
+              else if (ord.paymentMethod === 'UPI') dayMap[dKey].upi += ord.total;
+              else if (ord.paymentMethod === 'Card') dayMap[dKey].card += ord.total;
+            }
+          });
+          reportRows = Object.values(dayMap).sort((a, b) => b.date.localeCompare(a.date));
+          break;
+        }
       }
     }
 

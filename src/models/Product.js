@@ -7,7 +7,6 @@ const productSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Tenant ID is required'],
       default: 'shop_laban_01',
-      index: true,
     },
     name: {
       type: String,
@@ -241,6 +240,8 @@ const productSchema = new mongoose.Schema(
   }
 );
 
+productSchema.index({ tenantId: 1, category: 1, name: 1 });
+productSchema.index({ tenantId: 1, isAvailable: 1, category: 1, name: 1 });
 productSchema.index({ tenantId: 1, category: 1, isAvailable: 1 });
 productSchema.index({ tenantId: 1, name: 1 });
 productSchema.index({ tenantId: 1, sku: 1 }, { sparse: true });

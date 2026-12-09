@@ -141,51 +141,75 @@ export async function provisionTenantDatabase(shopId, shopData, adminData) {
     }
   }
 
-  // 2. Initialize Indexes in the tenant database
+  // 2. Initialize Indexes in the tenant database (consistent with Mongoose model schemas)
   try {
-    await tenantDb.db.collection('products').createIndexes([
-      { key: { category: 1, isAvailable: 1 }, name: 'cat_avail_idx' },
-      { key: { name: 1 }, name: 'name_idx' },
-      { key: { sku: 1 }, name: 'sku_idx', sparse: true },
-    ]);
-
-    await tenantDb.db.collection('orders').createIndexes([
-      { key: { orderNumber: 1 }, name: 'order_num_idx', unique: true },
-      { key: { createdAt: -1 }, name: 'created_at_idx' },
-      { key: { paymentStatus: 1 }, name: 'pay_status_idx' },
-    ]);
-
-    await tenantDb.db.collection('users').createIndexes([
-      { key: { email: 1 }, name: 'email_idx', unique: true },
-      { key: { role: 1 }, name: 'role_idx' },
-    ]);
-
-    await tenantDb.db.collection('staff').createIndexes([
-      { key: { staffId: 1 }, name: 'staff_id_idx', unique: true },
-    ]);
-
-    await tenantDb.db.collection('expenses').createIndexes([
-      { key: { date: -1 }, name: 'expense_date_idx' },
-    ]);
-
-    await tenantDb.db.collection('purchases').createIndexes([
-      { key: { purchaseDate: -1 }, name: 'purchase_date_idx' },
-    ]);
-
-    await tenantDb.db.collection('wastage').createIndexes([
-      { key: { date: -1 }, name: 'wastage_date_idx' },
-    ]);
-
-    await tenantDb.db.collection('shifts').createIndexes([
-      { key: { status: 1, startTime: -1 }, name: 'shift_status_idx' },
-    ]);
-
-    await tenantDb.db.collection('attendance').createIndexes([
-      { key: { date: -1, staffId: 1 }, name: 'att_date_staff_idx' },
-    ]);
-
-    await tenantDb.db.collection('activitylogs').createIndexes([
-      { key: { timestamp: -1 }, name: 'log_time_idx' },
+    await Promise.all([
+      tenantDb.db.collection('products').createIndexes([
+        { key: { tenantId: 1, category: 1, name: 1 }, name: 'tenantId_1_category_1_name_1' },
+        { key: { tenantId: 1, isAvailable: 1, category: 1, name: 1 }, name: 'tenantId_1_isAvailable_1_category_1_name_1' },
+        { key: { tenantId: 1, category: 1, isAvailable: 1 }, name: 'tenantId_1_category_1_isAvailable_1' },
+        { key: { tenantId: 1, name: 1 }, name: 'tenantId_1_name_1' },
+        { key: { tenantId: 1, sku: 1 }, name: 'tenantId_1_sku_1', sparse: true },
+      ]),
+      tenantDb.db.collection('orders').createIndexes([
+        { key: { tenantId: 1, orderNumber: 1 }, name: 'tenantId_1_orderNumber_1', unique: true },
+        { key: { tenantId: 1, createdAt: -1 }, name: 'tenantId_1_createdAt_-1' },
+        { key: { tenantId: 1, paymentStatus: 1 }, name: 'tenantId_1_paymentStatus_1' },
+        { key: { tenantId: 1, serviceType: 1, orderStatus: 1, createdAt: -1 }, name: 'tenantId_1_serviceType_1_orderStatus_1_createdAt_-1' },
+        { key: { tenantId: 1, tableId: 1, orderStatus: 1 }, name: 'tenantId_1_tableId_1_orderStatus_1' },
+        { key: { tenantId: 1, idempotencyKey: 1 }, name: 'tenantId_1_idempotencyKey_1', sparse: true },
+      ]),
+      tenantDb.db.collection('recipes').createIndexes([
+        { key: { tenantId: 1, normalizedName: 1 }, name: 'tenantId_1_normalizedName_1', unique: true },
+        { key: { tenantId: 1, status: 1, createdAt: -1 }, name: 'tenantId_1_status_1_createdAt_-1' },
+        { key: { tenantId: 1, createdAt: -1 }, name: 'tenantId_1_createdAt_-1' },
+      ]),
+      tenantDb.db.collection('restauranttables').createIndexes([
+        { key: { tenantId: 1, normalizedName: 1 }, name: 'tenantId_1_normalizedName_1', unique: true },
+        { key: { tenantId: 1, isActive: 1, section: 1, createdAt: 1, name: 1 }, name: 'tenantId_1_isActive_1_section_1_createdAt_1_name_1' },
+        { key: { tenantId: 1, isActive: 1, status: 1 }, name: 'tenantId_1_isActive_1_status_1' },
+        { key: { tenantId: 1, section: 1, isActive: 1 }, name: 'tenantId_1_section_1_isActive_1' },
+        { key: { tenantId: 1, mergedWithTableId: 1 }, name: 'tenantId_1_mergedWithTableId_1', sparse: true },
+      ]),
+      tenantDb.db.collection('inventorytransactions').createIndexes([
+        { key: { tenantId: 1, createdAt: -1 }, name: 'tenantId_1_createdAt_-1' },
+        { key: { tenantId: 1, orderNumber: 1 }, name: 'tenantId_1_orderNumber_1' },
+        { key: { tenantId: 1, orderId: 1 }, name: 'tenantId_1_orderId_1', sparse: true },
+        { key: { tenantId: 1, productId: 1, createdAt: -1 }, name: 'tenantId_1_productId_1_createdAt_-1' },
+        { key: { tenantId: 1, transactionType: 1, createdAt: -1 }, name: 'tenantId_1_transactionType_1_createdAt_-1' },
+      ]),
+      tenantDb.db.collection('users').createIndexes([
+        { key: { email: 1 }, name: 'email_1', unique: true },
+        { key: { tenantId: 1, role: 1, status: 1 }, name: 'tenantId_1_role_1_status_1' },
+      ]),
+      tenantDb.db.collection('staff').createIndexes([
+        { key: { tenantId: 1, staffId: 1 }, name: 'tenantId_1_staffId_1', unique: true },
+      ]),
+      tenantDb.db.collection('expenses').createIndexes([
+        { key: { tenantId: 1, date: -1, category: 1 }, name: 'tenantId_1_date_-1_category_1' },
+        { key: { tenantId: 1, createdAt: -1 }, name: 'tenantId_1_createdAt_-1' },
+      ]),
+      tenantDb.db.collection('purchases').createIndexes([
+        { key: { tenantId: 1, invoiceNumber: 1 }, name: 'tenantId_1_invoiceNumber_1' },
+        { key: { tenantId: 1, purchaseDate: -1 }, name: 'tenantId_1_purchaseDate_-1' },
+        { key: { tenantId: 1, createdAt: -1 }, name: 'tenantId_1_createdAt_-1' },
+      ]),
+      tenantDb.db.collection('wastages').createIndexes([
+        { key: { tenantId: 1, date: -1, productName: 1 }, name: 'tenantId_1_date_-1_productName_1' },
+        { key: { tenantId: 1, createdAt: -1 }, name: 'tenantId_1_createdAt_-1' },
+      ]),
+      tenantDb.db.collection('shifts').createIndexes([
+        { key: { tenantId: 1, status: 1, startTime: -1 }, name: 'tenantId_1_status_1_startTime_-1' },
+      ]),
+      tenantDb.db.collection('attendances').createIndexes([
+        { key: { tenantId: 1, date: 1, staffId: 1 }, name: 'tenantId_1_date_1_staffId_1' },
+        { key: { tenantId: 1, createdAt: -1 }, name: 'tenantId_1_createdAt_-1' },
+      ]),
+      tenantDb.db.collection('activitylogs').createIndexes([
+        { key: { tenantId: 1, createdAt: -1 }, name: 'tenantId_1_createdAt_-1' },
+        { key: { tenantId: 1, action: 1, createdAt: -1 }, name: 'tenantId_1_action_1_createdAt_-1' },
+        { key: { tenantId: 1, userId: 1, createdAt: -1 }, name: 'tenantId_1_userId_1_createdAt_-1' },
+      ]),
     ]);
   } catch (idxErr) {
     console.warn('[TENANT_PROVISION] Index creation note:', idxErr.message);

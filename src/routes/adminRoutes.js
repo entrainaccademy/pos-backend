@@ -56,24 +56,11 @@ router.get('/stats', verifyAdmin, async (req, res, next) => {
     const sevenDaysAgoDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const fourteenDaysAgoDate = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
 
-    let ordersList = [];
-    let productsList = [];
-
     const tenantId = req.user?.role === 'superadmin' ? (req.query.shopId || null) : req.user?.tenantId;
     const tenantFilter = tenantId ? { tenantId } : {};
 
-    if (mongoose.connection.readyState === 1) {
-      ordersList = await Order.find(tenantFilter).sort({ createdAt: -1 });
-      productsList = await Product.find(tenantFilter);
-    } else {
-      ordersList = (memoryOrders || []).filter((o) => {
-        if (!tenantId || tenantId === 'all') return true;
-        return String(o.tenantId) === String(tenantId);
-      });
-      productsList = (memoryProducts || []).filter((p) => !tenantId || String(p.tenantId) === String(tenantId));
-    }
-
     let totalSales = 0;
+    let totalOrdersCount = 0;
     let todaySales = 0;
     let todayOrdersCount = 0;
     let yesterdaySales = 0;
@@ -82,7 +69,7 @@ router.get('/stats', verifyAdmin, async (req, res, next) => {
     let thisMonthSales = 0;
     let lastMonthSales = 0;
 
-    const categoryMap = {};
+    let categorySales = [];
     const paymentStats = {
       UPI: { count: 0, total: 0 },
       Cash: { count: 0, total: 0 },
@@ -93,133 +80,14 @@ router.get('/stats', verifyAdmin, async (req, res, next) => {
       'Dine in': { count: 0, total: 0 },
     };
 
-    ordersList.forEach((ord) => {
-      // Revenue eligibility check: Only count actual paid/completed orders.
-      // Strictly exclude cancelled, pending, unpaid, and draft orders.
-      const paymentStatus = String(ord.paymentStatus || '').toUpperCase();
-      const orderStatus = String(ord.orderStatus || '').toUpperCase();
-
-      const isCancelled = paymentStatus === 'CANCELLED' || orderStatus === 'CANCELLED';
-      const isPendingOrUnpaid = paymentStatus === 'PENDING' || paymentStatus === 'UNPAID' || orderStatus === 'DRAFT' || orderStatus === 'PENDING';
-      const isPaid = paymentStatus === 'PAID' || paymentStatus === 'COMPLETED' || orderStatus === 'COMPLETED';
-
-      // Skip non-eligible orders from sales revenue calculations
-      if (isCancelled || isPendingOrUnpaid || !isPaid) return;
-
-      const orderTotal = Number(ord.total) || 0;
-      totalSales += orderTotal;
-
-      const orderCreatedAt = new Date(ord.createdAt);
-      const orderDateKey = getKolkataDateKey(orderCreatedAt);
-
-      // Today
-      if (orderDateKey === todayKey) {
-        todaySales += orderTotal;
-        todayOrdersCount += 1;
-      }
-
-      // Yesterday
-      if (orderDateKey === yesterdayKey) {
-        yesterdaySales += orderTotal;
-      }
-
-      // 7-day breakdown & this week total
-      const daySlot = weekDays.find((w) => w.dateKey === orderDateKey);
-      if (daySlot) {
-        daySlot.total += orderTotal;
-        thisWeekSales += orderTotal;
-      }
-
-      // Prior 7 days for comparison
-      if (orderCreatedAt >= fourteenDaysAgoDate && orderCreatedAt < sevenDaysAgoDate) {
-        lastWeekSales += orderTotal;
-      }
-
-      // Monthly
-      if (orderDateKey.startsWith(currentMonthPrefix)) {
-        thisMonthSales += orderTotal;
-      }
-      if (orderDateKey.startsWith(prevMonthPrefix)) {
-        lastMonthSales += orderTotal;
-      }
-
-      // Category breakdown from items
-      if (Array.isArray(ord.items)) {
-        ord.items.forEach((item) => {
-          const cat = item.category || 'Dessert';
-          const lineTotal = Number(item.total) || (Number(item.price) || 0) * (Number(item.quantity) || 1);
-          if (!categoryMap[cat]) {
-            categoryMap[cat] = { name: cat, revenue: 0, count: 0 };
-          }
-          categoryMap[cat].revenue += lineTotal;
-          categoryMap[cat].count += Number(item.quantity) || 1;
-        });
-      }
-
-      // Payment & service stats
-      const method = ord.paymentMethod || 'UPI';
-      if (paymentStats[method]) {
-        paymentStats[method].count += 1;
-        paymentStats[method].total += orderTotal;
-      }
-
-      const sType = ord.serviceType || 'Takeaway';
-      if (serviceTypeStats[sType]) {
-        serviceTypeStats[sType].count += 1;
-        serviceTypeStats[sType].total += orderTotal;
-      }
-    });
-
-    // Compute Category Percentages
-    const categorySales = Object.values(categoryMap).map((c) => {
-      const share = totalSales > 0 ? Math.round((c.revenue / totalSales) * 1000) / 10 : 0;
-      return {
-        ...c,
-        percentage: share,
-      };
-    }).sort((a, b) => b.revenue - a.revenue);
-
-    // Compute stock refill counts
+    let productsCount = 0;
+    let activeProductsCount = 0;
     let lowStockCount = 0;
     let outOfStockCount = 0;
 
-    productsList.forEach((p) => {
-      const qty = Number(p.stockQuantity ?? 50);
-      const threshold = Number(p.lowStockAlert ?? 10);
-      const tracking = p.trackStock !== false;
+    let todayOrders = [];
+    let recentOrders = [];
 
-      if (!p.isAvailable || (tracking && qty <= 0)) {
-        outOfStockCount += 1;
-      } else if (tracking && qty <= threshold) {
-        lowStockCount += 1;
-      }
-    });
-
-    const needRefillCount = lowStockCount + outOfStockCount;
-
-    // Comparisons (show percentage only when valid prior period exists)
-    const todayComparison = yesterdaySales > 0
-      ? Math.round(((todaySales - yesterdaySales) / yesterdaySales) * 100)
-      : null;
-
-    const weekComparison = lastWeekSales > 0
-      ? Math.round(((thisWeekSales - lastWeekSales) / lastWeekSales) * 100)
-      : null;
-
-    const monthComparison = lastMonthSales > 0
-      ? Math.round(((thisMonthSales - lastMonthSales) / lastMonthSales) * 100)
-      : null;
-
-    const totalOrdersCount = ordersList.length;
-    const averageOrderValue = totalOrdersCount > 0 ? Math.round(totalSales / totalOrdersCount) : 0;
-
-    // Filter today's completed orders, newest first
-    const todayOrders = ordersList.filter((ord) => {
-      const key = getKolkataDateKey(new Date(ord.createdAt));
-      return key === todayKey && (ord.paymentStatus === 'PAID' || ord.orderStatus === 'CONFIRMED');
-    });
-
-    // Lithos Dashboard Metrics
     let dineInSales = 0;
     let homeDeliverySales = 0;
     let takeawaySales = 0;
@@ -229,54 +97,491 @@ router.get('/stats', verifyAdmin, async (req, res, next) => {
     let totalCovers = 0;
     let onlineOrdersCount = 0;
     let onlineRevenue = 0;
-    const tablesUsedSet = new Set();
+    let tablesUsed = 0;
     let yesterdayOrdersCount = 0;
     let yesterdayCovers = 0;
     let yesterdayOnlineOrders = 0;
 
-    ordersList.forEach((ord) => {
-      const ordDateKey = getKolkataDateKey(new Date(ord.createdAt));
-      const ordTotal = Number(ord.total) || 0;
-      const isCancelled = ord.paymentStatus === 'CANCELLED' || ord.orderStatus === 'CANCELLED';
+    if (mongoose.connection.readyState === 1) {
+      const weekDateKeys = weekDays.map((w) => w.dateKey);
+      // Query window with safety buffer so UTC boundary covers IST today
+      const todayUtcStartBuffer = new Date(now.getTime() - 36 * 60 * 60 * 1000);
 
-      if (ordDateKey === todayKey) {
-        if (isCancelled) {
-          cancelledOrders++;
-        } else {
-          if (ord.orderStatus === 'COMPLETED' || ord.paymentStatus === 'PAID') {
-            completedOrders++;
-          } else {
-            activeOrders++;
-          }
-          const sType = String(ord.serviceType || '').toLowerCase();
-          if (sType.includes('dine')) {
-            dineInSales += ordTotal;
-            if (ord.tableNumber) tablesUsedSet.add(ord.tableNumber);
-          } else if (sType.includes('delivery')) {
-            homeDeliverySales += ordTotal;
-            onlineOrdersCount++;
-            onlineRevenue += ordTotal;
-          } else {
-            takeawaySales += ordTotal;
-          }
-          const coversInOrder = (ord.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
-          totalCovers += Math.max(1, coversInOrder);
-        }
-      } else if (ordDateKey === yesterdayKey && !isCancelled) {
-        yesterdayOrdersCount++;
-        const coversInOrder = (ord.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
-        yesterdayCovers += Math.max(1, coversInOrder);
-        const sType = String(ord.serviceType || '').toLowerCase();
-        if (sType.includes('delivery')) yesterdayOnlineOrders++;
+      const payUpper = { $toUpper: { $ifNull: ['$paymentStatus', ''] } };
+      const ordUpper = { $toUpper: { $ifNull: ['$orderStatus', ''] } };
+      const isCancelledExpr = {
+        $or: [{ $eq: [payUpper, 'CANCELLED'] }, { $eq: [ordUpper, 'CANCELLED'] }],
+      };
+      const isPendingExpr = {
+        $or: [
+          { $in: [payUpper, ['PENDING', 'UNPAID']] },
+          { $in: [ordUpper, ['DRAFT', 'PENDING']] },
+        ],
+      };
+      const isPaidExpr = {
+        $or: [{ $in: [payUpper, ['PAID', 'COMPLETED']] }, { $eq: [ordUpper, 'COMPLETED'] }],
+      };
+      const isEligibleSalesExpr = {
+        $and: [{ $not: [isCancelledExpr] }, { $not: [isPendingExpr] }, isPaidExpr],
+      };
+      const dateKeyExpr = {
+        $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Kolkata' },
+      };
+      const monthKeyExpr = {
+        $substrBytes: [dateKeyExpr, 0, 7],
+      };
+      const orderTotalExpr = { $convert: { input: '$total', to: 'double', onError: 0, onNull: 0 } };
+      const coversInOrderExpr = {
+        $max: [
+          1,
+          {
+            $reduce: {
+              input: { $ifNull: ['$items', []] },
+              initialValue: 0,
+              in: {
+                $add: [
+                  '$$value',
+                  { $convert: { input: '$$this.quantity', to: 'double', onError: 1, onNull: 1 } },
+                ],
+              },
+            },
+          },
+        ],
+      };
+      const svcLowerExpr = { $toLower: { $ifNull: ['$serviceType', ''] } };
+      const isDineInExpr = { $gte: [{ $indexOfCP: [svcLowerExpr, 'dine'] }, 0] };
+      const isDeliveryExpr = { $gte: [{ $indexOfCP: [svcLowerExpr, 'delivery'] }, 0] };
+
+      const [orderFacetArr, prodAggArr, recentDocs, todayOrderCandidates] = await Promise.all([
+        Order.aggregate([
+          { $match: tenantFilter },
+          {
+            $facet: {
+              overall: [
+                {
+                  $group: {
+                    _id: null,
+                    totalOrdersCount: { $sum: 1 },
+                    totalSales: { $sum: { $cond: [isEligibleSalesExpr, orderTotalExpr, 0] } },
+                    todaySales: {
+                      $sum: {
+                        $cond: [{ $and: [isEligibleSalesExpr, { $eq: [dateKeyExpr, todayKey] }] }, orderTotalExpr, 0],
+                      },
+                    },
+                    todayOrdersCount: {
+                      $sum: { $cond: [{ $and: [isEligibleSalesExpr, { $eq: [dateKeyExpr, todayKey] }] }, 1, 0] },
+                    },
+                    yesterdaySales: {
+                      $sum: {
+                        $cond: [{ $and: [isEligibleSalesExpr, { $eq: [dateKeyExpr, yesterdayKey] }] }, orderTotalExpr, 0],
+                      },
+                    },
+                    thisWeekSales: {
+                      $sum: {
+                        $cond: [{ $and: [isEligibleSalesExpr, { $in: [dateKeyExpr, weekDateKeys] }] }, orderTotalExpr, 0],
+                      },
+                    },
+                    lastWeekSales: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              isEligibleSalesExpr,
+                              { $gte: ['$createdAt', fourteenDaysAgoDate] },
+                              { $lt: ['$createdAt', sevenDaysAgoDate] },
+                            ],
+                          },
+                          orderTotalExpr,
+                          0,
+                        ],
+                      },
+                    },
+                    thisMonthSales: {
+                      $sum: {
+                        $cond: [{ $and: [isEligibleSalesExpr, { $eq: [monthKeyExpr, currentMonthPrefix] }] }, orderTotalExpr, 0],
+                      },
+                    },
+                    lastMonthSales: {
+                      $sum: {
+                        $cond: [{ $and: [isEligibleSalesExpr, { $eq: [monthKeyExpr, prevMonthPrefix] }] }, orderTotalExpr, 0],
+                      },
+                    },
+                  },
+                },
+              ],
+              weekBreakdown: [
+                { $match: { $expr: { $and: [isEligibleSalesExpr, { $in: [dateKeyExpr, weekDateKeys] }] } } },
+                { $group: { _id: dateKeyExpr, total: { $sum: orderTotalExpr } } },
+              ],
+              byPayment: [
+                { $match: { $expr: isEligibleSalesExpr } },
+                { $group: { _id: { $ifNull: ['$paymentMethod', 'UPI'] }, count: { $sum: 1 }, total: { $sum: orderTotalExpr } } },
+              ],
+              byServiceType: [
+                { $match: { $expr: isEligibleSalesExpr } },
+                { $group: { _id: { $ifNull: ['$serviceType', 'Takeaway'] }, count: { $sum: 1 }, total: { $sum: orderTotalExpr } } },
+              ],
+              byCategory: [
+                { $match: { $expr: isEligibleSalesExpr } },
+                { $unwind: { path: '$items', preserveNullAndEmptyArrays: false } },
+                {
+                  $group: {
+                    _id: { $ifNull: ['$items.category', 'Dessert'] },
+                    revenue: {
+                      $sum: {
+                        $cond: [
+                          { $gt: [{ $convert: { input: '$items.total', to: 'double', onError: 0, onNull: 0 } }, 0] },
+                          { $convert: { input: '$items.total', to: 'double', onError: 0, onNull: 0 } },
+                          {
+                            $multiply: [
+                              { $convert: { input: '$items.price', to: 'double', onError: 0, onNull: 0 } },
+                              { $ifNull: [{ $convert: { input: '$items.quantity', to: 'double', onError: null, onNull: null } }, 1] },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                    count: {
+                      $sum: {
+                        $cond: [
+                          { $gt: [{ $convert: { input: '$items.quantity', to: 'double', onError: 0, onNull: 0 } }, 0] },
+                          { $convert: { input: '$items.quantity', to: 'double', onError: 0, onNull: 0 } },
+                          1,
+                        ],
+                      },
+                    },
+                  },
+                },
+                { $sort: { revenue: -1, _id: 1 } },
+              ],
+              lithosToday: [
+                { $match: { $expr: { $eq: [dateKeyExpr, todayKey] } } },
+                {
+                  $group: {
+                    _id: null,
+                    cancelledOrders: { $sum: { $cond: [isCancelledExpr, 1, 0] } },
+                    completedOrders: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $not: [isCancelledExpr] },
+                              { $or: [{ $eq: ['$orderStatus', 'COMPLETED'] }, { $eq: ['$paymentStatus', 'PAID'] }] },
+                            ],
+                          },
+                          1,
+                          0,
+                        ],
+                      },
+                    },
+                    activeOrders: {
+                      $sum: {
+                        $cond: [
+                          {
+                            $and: [
+                              { $not: [isCancelledExpr] },
+                              { $not: [{ $or: [{ $eq: ['$orderStatus', 'COMPLETED'] }, { $eq: ['$paymentStatus', 'PAID'] }] }] },
+                            ],
+                          },
+                          1,
+                          0,
+                        ],
+                      },
+                    },
+                    dineInSales: {
+                      $sum: { $cond: [{ $and: [{ $not: [isCancelledExpr] }, isDineInExpr] }, orderTotalExpr, 0] },
+                    },
+                    homeDeliverySales: {
+                      $sum: {
+                        $cond: [{ $and: [{ $not: [isCancelledExpr] }, { $not: [isDineInExpr] }, isDeliveryExpr] }, orderTotalExpr, 0],
+                      },
+                    },
+                    takeawaySales: {
+                      $sum: {
+                        $cond: [
+                          { $and: [{ $not: [isCancelledExpr] }, { $not: [isDineInExpr] }, { $not: [isDeliveryExpr] }] },
+                          orderTotalExpr,
+                          0,
+                        ],
+                      },
+                    },
+                    onlineOrdersCount: {
+                      $sum: {
+                        $cond: [{ $and: [{ $not: [isCancelledExpr] }, { $not: [isDineInExpr] }, isDeliveryExpr] }, 1, 0],
+                      },
+                    },
+                    onlineRevenue: {
+                      $sum: {
+                        $cond: [{ $and: [{ $not: [isCancelledExpr] }, { $not: [isDineInExpr] }, isDeliveryExpr] }, orderTotalExpr, 0],
+                      },
+                    },
+                    totalCovers: { $sum: { $cond: [{ $not: [isCancelledExpr] }, coversInOrderExpr, 0] } },
+                    tablesUsedSet: {
+                      $addToSet: {
+                        $cond: [
+                          { $and: [{ $not: [isCancelledExpr] }, isDineInExpr, { $gt: [{ $strLenCP: { $ifNull: ['$tableNumber', ''] } }, 0] }] },
+                          '$tableNumber',
+                          '$$REMOVE',
+                        ],
+                      },
+                    },
+                  },
+                },
+              ],
+              lithosYesterday: [
+                { $match: { $expr: { $and: [{ $eq: [dateKeyExpr, yesterdayKey] }, { $not: [isCancelledExpr] }] } } },
+                {
+                  $group: {
+                    _id: null,
+                    yesterdayOrdersCount: { $sum: 1 },
+                    yesterdayCovers: { $sum: coversInOrderExpr },
+                    yesterdayOnlineOrders: {
+                      $sum: { $cond: [{ $and: [{ $not: [isDineInExpr] }, isDeliveryExpr] }, 1, 0] },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ]),
+        Product.aggregate([
+          { $match: tenantFilter },
+          {
+            $project: {
+              isAvailable: 1,
+              qty: { $ifNull: ['$stockQuantity', 50] },
+              threshold: { $ifNull: ['$lowStockAlert', 10] },
+              tracking: { $ne: ['$trackStock', false] },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              productsCount: { $sum: 1 },
+              activeProductsCount: { $sum: { $cond: ['$isAvailable', 1, 0] } },
+              outOfStockCount: {
+                $sum: {
+                  $cond: [{ $or: [{ $not: ['$isAvailable'] }, { $and: ['$tracking', { $lte: ['$qty', 0] }] }] }, 1, 0],
+                },
+              },
+              lowStockCount: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        '$isAvailable',
+                        { $or: [{ $not: ['$tracking'] }, { $gt: ['$qty', 0] }] },
+                        '$tracking',
+                        { $lte: ['$qty', '$threshold'] },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ]),
+        Order.find(tenantFilter)
+          .select('-deductedMovements -__v')
+          .sort({ createdAt: -1 })
+          .limit(8)
+          .lean(),
+        Order.find({
+          ...tenantFilter,
+          createdAt: { $gte: todayUtcStartBuffer },
+          $or: [{ paymentStatus: 'PAID' }, { orderStatus: 'CONFIRMED' }],
+        })
+          .select('-deductedMovements -__v')
+          .sort({ createdAt: -1 })
+          .lean(),
+      ]);
+
+      const facet = orderFacetArr[0] || {};
+      const ov = (facet.overall && facet.overall[0]) || {};
+      totalOrdersCount = ov.totalOrdersCount || 0;
+      totalSales = ov.totalSales || 0;
+      todaySales = ov.todaySales || 0;
+      todayOrdersCount = ov.todayOrdersCount || 0;
+      yesterdaySales = ov.yesterdaySales || 0;
+      thisWeekSales = ov.thisWeekSales || 0;
+      lastWeekSales = ov.lastWeekSales || 0;
+      thisMonthSales = ov.thisMonthSales || 0;
+      lastMonthSales = ov.lastMonthSales || 0;
+
+      for (const wd of facet.weekBreakdown || []) {
+        const slot = weekDays.find((w) => w.dateKey === wd._id);
+        if (slot) slot.total = wd.total || 0;
       }
-    });
+
+      for (const pm of facet.byPayment || []) {
+        if (paymentStats[pm._id]) {
+          paymentStats[pm._id].count = pm.count || 0;
+          paymentStats[pm._id].total = pm.total || 0;
+        }
+      }
+
+      for (const st of facet.byServiceType || []) {
+        if (serviceTypeStats[st._id]) {
+          serviceTypeStats[st._id].count = st.count || 0;
+          serviceTypeStats[st._id].total = st.total || 0;
+        }
+      }
+
+      categorySales = (facet.byCategory || []).map((c) => ({
+        name: c._id,
+        revenue: c.revenue || 0,
+        count: c.count || 0,
+        percentage: totalSales > 0 ? Math.round((c.revenue / totalSales) * 1000) / 10 : 0,
+      }));
+
+      const lt = (facet.lithosToday && facet.lithosToday[0]) || {};
+      dineInSales = lt.dineInSales || 0;
+      homeDeliverySales = lt.homeDeliverySales || 0;
+      takeawaySales = lt.takeawaySales || 0;
+      completedOrders = lt.completedOrders || 0;
+      activeOrders = lt.activeOrders || 0;
+      cancelledOrders = lt.cancelledOrders || 0;
+      totalCovers = lt.totalCovers || 0;
+      onlineOrdersCount = lt.onlineOrdersCount || 0;
+      onlineRevenue = lt.onlineRevenue || 0;
+      tablesUsed = Array.isArray(lt.tablesUsedSet) ? lt.tablesUsedSet.length : 0;
+
+      const ly = (facet.lithosYesterday && facet.lithosYesterday[0]) || {};
+      yesterdayOrdersCount = ly.yesterdayOrdersCount || 0;
+      yesterdayCovers = ly.yesterdayCovers || 0;
+      yesterdayOnlineOrders = ly.yesterdayOnlineOrders || 0;
+
+      const pa = prodAggArr[0] || {};
+      productsCount = pa.productsCount || 0;
+      activeProductsCount = pa.activeProductsCount || 0;
+      outOfStockCount = pa.outOfStockCount || 0;
+      lowStockCount = pa.lowStockCount || 0;
+
+      recentOrders = recentDocs;
+      todayOrders = todayOrderCandidates.filter((ord) => getKolkataDateKey(new Date(ord.createdAt)) === todayKey);
+    } else {
+      const ordersList = (memoryOrders || []).filter((o) => {
+        if (!tenantId || tenantId === 'all') return true;
+        return String(o.tenantId) === String(tenantId);
+      });
+      const productsList = (memoryProducts || []).filter((p) => !tenantId || String(p.tenantId) === String(tenantId));
+
+      const categoryMap = {};
+      ordersList.forEach((ord) => {
+        const paymentStatus = String(ord.paymentStatus || '').toUpperCase();
+        const orderStatus = String(ord.orderStatus || '').toUpperCase();
+        const isCancelled = paymentStatus === 'CANCELLED' || orderStatus === 'CANCELLED';
+        const isPendingOrUnpaid = paymentStatus === 'PENDING' || paymentStatus === 'UNPAID' || orderStatus === 'DRAFT' || orderStatus === 'PENDING';
+        const isPaid = paymentStatus === 'PAID' || paymentStatus === 'COMPLETED' || orderStatus === 'COMPLETED';
+        if (isCancelled || isPendingOrUnpaid || !isPaid) return;
+
+        const orderTotal = Number(ord.total) || 0;
+        totalSales += orderTotal;
+        const orderCreatedAt = new Date(ord.createdAt);
+        const orderDateKey = getKolkataDateKey(orderCreatedAt);
+
+        if (orderDateKey === todayKey) {
+          todaySales += orderTotal;
+          todayOrdersCount += 1;
+        }
+        if (orderDateKey === yesterdayKey) yesterdaySales += orderTotal;
+        const daySlot = weekDays.find((w) => w.dateKey === orderDateKey);
+        if (daySlot) {
+          daySlot.total += orderTotal;
+          thisWeekSales += orderTotal;
+        }
+        if (orderCreatedAt >= fourteenDaysAgoDate && orderCreatedAt < sevenDaysAgoDate) lastWeekSales += orderTotal;
+        if (orderDateKey.startsWith(currentMonthPrefix)) thisMonthSales += orderTotal;
+        if (orderDateKey.startsWith(prevMonthPrefix)) lastMonthSales += orderTotal;
+
+        if (Array.isArray(ord.items)) {
+          ord.items.forEach((item) => {
+            const cat = item.category || 'Dessert';
+            const lineTotal = Number(item.total) || (Number(item.price) || 0) * (Number(item.quantity) || 1);
+            if (!categoryMap[cat]) categoryMap[cat] = { name: cat, revenue: 0, count: 0 };
+            categoryMap[cat].revenue += lineTotal;
+            categoryMap[cat].count += Number(item.quantity) || 1;
+          });
+        }
+        const method = ord.paymentMethod || 'UPI';
+        if (paymentStats[method]) {
+          paymentStats[method].count += 1;
+          paymentStats[method].total += orderTotal;
+        }
+        const sType = ord.serviceType || 'Takeaway';
+        if (serviceTypeStats[sType]) {
+          serviceTypeStats[sType].count += 1;
+          serviceTypeStats[sType].total += orderTotal;
+        }
+      });
+
+      categorySales = Object.values(categoryMap)
+        .map((c) => ({ ...c, percentage: totalSales > 0 ? Math.round((c.revenue / totalSales) * 1000) / 10 : 0 }))
+        .sort((a, b) => b.revenue - a.revenue);
+
+      productsCount = productsList.length;
+      activeProductsCount = productsList.filter((p) => p.isAvailable).length;
+      productsList.forEach((p) => {
+        const qty = Number(p.stockQuantity ?? 50);
+        const threshold = Number(p.lowStockAlert ?? 10);
+        const tracking = p.trackStock !== false;
+        if (!p.isAvailable || (tracking && qty <= 0)) outOfStockCount += 1;
+        else if (tracking && qty <= threshold) lowStockCount += 1;
+      });
+
+      totalOrdersCount = ordersList.length;
+      todayOrders = ordersList.filter(
+        (ord) => getKolkataDateKey(new Date(ord.createdAt)) === todayKey && (ord.paymentStatus === 'PAID' || ord.orderStatus === 'CONFIRMED')
+      );
+      recentOrders = ordersList.slice(0, 8);
+
+      const tablesUsedSet = new Set();
+      ordersList.forEach((ord) => {
+        const ordDateKey = getKolkataDateKey(new Date(ord.createdAt));
+        const ordTotal = Number(ord.total) || 0;
+        const isCancelled = ord.paymentStatus === 'CANCELLED' || ord.orderStatus === 'CANCELLED';
+        if (ordDateKey === todayKey) {
+          if (isCancelled) cancelledOrders++;
+          else {
+            if (ord.orderStatus === 'COMPLETED' || ord.paymentStatus === 'PAID') completedOrders++;
+            else activeOrders++;
+            const sType = String(ord.serviceType || '').toLowerCase();
+            if (sType.includes('dine')) {
+              dineInSales += ordTotal;
+              if (ord.tableNumber) tablesUsedSet.add(ord.tableNumber);
+            } else if (sType.includes('delivery')) {
+              homeDeliverySales += ordTotal;
+              onlineOrdersCount++;
+              onlineRevenue += ordTotal;
+            } else takeawaySales += ordTotal;
+            const coversInOrder = (ord.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
+            totalCovers += Math.max(1, coversInOrder);
+          }
+        } else if (ordDateKey === yesterdayKey && !isCancelled) {
+          yesterdayOrdersCount++;
+          const coversInOrder = (ord.items || []).reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
+          yesterdayCovers += Math.max(1, coversInOrder);
+          const sType = String(ord.serviceType || '').toLowerCase();
+          if (sType.includes('delivery')) yesterdayOnlineOrders++;
+        }
+      });
+      tablesUsed = tablesUsedSet.size;
+    }
+
+    const needRefillCount = lowStockCount + outOfStockCount;
+
+    const todayComparison = yesterdaySales > 0 ? Math.round(((todaySales - yesterdaySales) / yesterdaySales) * 100) : null;
+    const weekComparison = lastWeekSales > 0 ? Math.round(((thisWeekSales - lastWeekSales) / lastWeekSales) * 100) : null;
+    const monthComparison = lastMonthSales > 0 ? Math.round(((thisMonthSales - lastMonthSales) / lastMonthSales) * 100) : null;
+    const averageOrderValue = totalOrdersCount > 0 ? Math.round(totalSales / totalOrdersCount) : 0;
 
     const revenueGrowth = yesterdaySales > 0 ? Math.round(((todaySales - yesterdaySales) / yesterdaySales) * 100) : 0;
     const ordersGrowth = yesterdayOrdersCount > 0 ? Math.round(((todayOrdersCount - yesterdayOrdersCount) / yesterdayOrdersCount) * 100) : 0;
     const coversGrowth = yesterdayCovers > 0 ? Math.round(((totalCovers - yesterdayCovers) / yesterdayCovers) * 100) : 0;
     const onlineGrowth = yesterdayOnlineOrders > 0 ? Math.round(((onlineOrdersCount - yesterdayOnlineOrders) / yesterdayOnlineOrders) * 100) : 0;
     const revPerCover = totalCovers > 0 ? Math.round((todaySales / totalCovers) * 100) / 100 : 0;
-    const tablesUsed = tablesUsedSet.size;
     const totalTables = 12;
     const turnoverRate = tablesUsed > 0 ? `${Math.round((completedOrders / Math.max(1, tablesUsed)) * 10) / 10}x` : '0x';
     const onlinePercentage = todayOrdersCount > 0 ? Math.round((onlineOrdersCount / todayOrdersCount) * 100) : 0;
@@ -357,8 +662,8 @@ router.get('/stats', verifyAdmin, async (req, res, next) => {
         averageOrderValue,
         paymentStats,
         serviceTypeStats,
-        productsCount: productsList.length,
-        activeProductsCount: productsList.filter((p) => p.isAvailable).length,
+        productsCount,
+        activeProductsCount,
         stockNeedsRefill: {
           needRefillCount,
           outOfStockCount,
@@ -367,7 +672,7 @@ router.get('/stats', verifyAdmin, async (req, res, next) => {
         weekDaysBreakdown: weekDays,
         categorySales,
         todayOrdersList: todayOrders,
-        recentOrders: ordersList.slice(0, 8),
+        recentOrders,
       },
     });
   } catch (error) {

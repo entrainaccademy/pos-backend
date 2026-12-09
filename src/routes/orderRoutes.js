@@ -831,6 +831,8 @@ router.get('/', authenticateUser, async (req, res, next) => {
 
     const { date, startDate, endDate, status, serviceType, search } = req.query;
     const limit = Math.min(Number(req.query.limit) || 100, 500);
+    const pageNum = Math.max(1, Number(req.query.page) || 1);
+    const skip = req.query.page ? (pageNum - 1) * limit : 0;
 
     const authUser = req.user;
     const queryTenantId =
@@ -876,7 +878,12 @@ router.get('/', authenticateUser, async (req, res, next) => {
           ];
         }
 
-        const orders = await Order.find(query).sort({ createdAt: -1 }).limit(limit);
+        const orders = await Order.find(query)
+          .select('-deductedMovements -__v')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean();
         return res.status(200).json({
           success: true,
           source: 'mongodb',

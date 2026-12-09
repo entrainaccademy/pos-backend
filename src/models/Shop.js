@@ -9,7 +9,6 @@ const shopSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
-      index: true,
     },
     databaseName: {
       type: String,
@@ -104,6 +103,7 @@ const shopSchema = new mongoose.Schema(
 );
 
 shopSchema.index({ status: 1, createdAt: -1 });
+shopSchema.index({ shopAdminEmail: 1 });
 
 // Clean in-memory fallback shops store (starts clean as required by Requirement 7)
 export const memoryShops = [];
