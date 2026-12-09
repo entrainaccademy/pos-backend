@@ -28,6 +28,7 @@ const activityLogSchema = new mongoose.Schema(
         'kitchen',
         'accountant',
         'inventory',
+        'storekeeper',
         'staff',
         'system',
       ],
