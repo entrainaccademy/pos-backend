@@ -1,7 +1,6 @@
-import http from 'http';
+// Must stay the first import: it validates the sandbox and blocks live databases/network before the app loads.
+import isolation, { prepareIsolatedRun } from './test/support/harness.mjs';
 import app from './src/server.js';
-import dotenv from 'dotenv';
-dotenv.config();
 
 const TEST_PORT = 5006;
 const BASE_URL = `http://localhost:${TEST_PORT}/api`;
@@ -11,9 +10,11 @@ async function runMultiTenantVerification() {
   console.log('🧪 RUNNING MULTI-TENANT & SUPER ADMIN E2E TEST SUITE');
   console.log('======================================================\n');
 
+  await prepareIsolatedRun();
   const server = app.listen(TEST_PORT, () => {
     console.log(`Test server running on port ${TEST_PORT}`);
   });
+  await new Promise((resolve) => server.once('listening', resolve));
 
   let allPassed = true;
   const assert = (condition, message) => {
@@ -161,6 +162,10 @@ async function runMultiTenantVerification() {
     });
     assert(blockedLoginRes.status === 403, 'Deactivated shop staff blocked from logging in (HTTP 403 Forbidden)');
 
+    console.log('\n[10] Checking test sandbox integrity...');
+    assert(isolation.unexpectedBlockedCount() === 0, 'No external network or database access was attempted during the run');
+    assert(isolation.emails.length > 0, `Tenant provisioning emails were captured in the in-memory outbox (${isolation.emails.length}), none sent`);
+
     console.log('\n======================================================');
     if (allPassed) {
       console.log('✓ ALL MULTI-TENANT VERIFICATION TESTS PASSED (100%)');
@@ -177,4 +182,7 @@ async function runMultiTenantVerification() {
   }
 }
 
-runMultiTenantVerification();
+runMultiTenantVerification().catch((err) => {
+  console.error('Multi-tenant harness error:', err);
+  process.exit(1);
+});

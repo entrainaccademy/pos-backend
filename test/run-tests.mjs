@@ -1,0 +1,149 @@
+/**
+ * Standard test command (npm test).
+ *
+ * For every suite the runner:
+ *   - creates a throw-away run folder in the OS temp directory (cache dir, backup dir, mongod data dir),
+ *   - starts a dedicated temporary MongoDB (mongodb-memory-server) bound to 127.0.0.1,
+ *   - spawns the suite in a child process whose environment is built from scratch (the parent environment,
+ *     including any MONGODB_URI / RESEND_API_KEY / JWT_SECRET, is NOT inherited and .env is never loaded),
+ *   - tears everything down afterwards.
+ *
+ * It also hashes the real backend/data and backend/backups folders before and after the run and fails
+ * if a single byte changed.
+ */
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+
+const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007)
+const APP_PORTS = [5005, 5006, 5007];
+
+// Never download a MongoDB binary during a test run; it must be installed beforehand (see test/README.md).
+process.env.MONGOMS_RUNTIME_DOWNLOAD = 'false';
+
+const SUITES = [
+  { name: 'Isolation & tenant isolation', file: 'test/isolation.test.mjs' },
+  { name: 'E2E (Phase 4/5 behaviour)', file: 'test-e2e.mjs' },
+  { name: 'Multi-tenant & super admin', file: 'test-multitenant.mjs' },
+];
+
+const hashTree = (dirName) => {
+  const root = path.join(BACKEND_ROOT, dirName);
+  const out = new Map();
+  if (!fs.existsSync(root)) return out;
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else out.set(path.relative(BACKEND_ROOT, full), crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex'));
+    }
+  };
+  walk(root);
+  return out;
+};
+
+const snapshotReal = () => new Map([...hashTree('data'), ...hashTree('backups')]);
+
+const baseChildEnv = () => {
+  // Only what Node needs to start on this OS. Nothing from the parent's application environment.
+  const keep = ['PATH', 'Path', 'SystemRoot', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR', 'LANG'];
+  const env = {};
+  for (const key of keep) if (process.env[key] !== undefined) env[key] = process.env[key];
+  return env;
+};
+
+const randomHex = (bytes) => crypto.randomBytes(bytes).toString('hex');
+
+const runSuite = async (suite) => {
+  const runId = randomHex(6);
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `pos-test-${runId}-`));
+  const dataDir = path.join(runDir, 'data');
+  const backupDir = path.join(runDir, 'backups');
+  const dbPath = path.join(runDir, 'mongo');
+  for (const dir of [dataDir, backupDir, dbPath]) fs.mkdirSync(dir, { recursive: true });
+
+  const mongod = await MongoMemoryServer.create({ instance: { ip: '127.0.0.1', dbPath, storageEngine: 'wiredTiger' } });
+  let pins = String(1000 + (crypto.randomInt(0, 8000)));
+  if (pins === '9999' || pins === '1234') pins = '4821';
+
+  const env = {
+    ...baseChildEnv(),
+    NODE_ENV: 'test',
+    POS_TEST_RUN_ID: runId,
+    POS_TEST_MONGO_URI: mongod.getUri('platform_master'),
+    POS_TEST_DB_PATH: dbPath,
+    POS_TEST_APP_PORTS: APP_PORTS.join(','),
+    POS_DATA_DIR: dataDir,
+    POS_BACKUP_DIR: backupDir,
+    JWT_SECRET: randomHex(32),
+    ADMIN_EMAIL: 'e2e.admin@example.test',
+    ADMIN_INITIAL_PASSWORD: `Adm!${randomHex(8)}`,
+    SUPER_ADMIN_EMAIL: 'e2e.superadmin@example.test',
+    SUPER_ADMIN_INITIAL_PASSWORD: `Sup!${randomHex(8)}`,
+    MANAGER_PIN: pins,
+    RESEND_API_KEY: '',
+    EMAIL_FROM: '',
+  };
+
+  console.log(`\n=== ${suite.name} (${suite.file}) ===`);
+  console.log(`    isolated MongoDB: 127.0.0.1:${new URL(env.POS_TEST_MONGO_URI).port}   run folder: ${path.basename(runDir)}`);
+
+  const counts = { pass: 0, fail: 0 };
+  const exitCode = await new Promise((resolve) => {
+    const child = spawn(process.execPath, [suite.file], { cwd: BACKEND_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const onData = (stream) => (chunk) => {
+      const text = chunk.toString();
+      stream.write(text);
+      for (const line of text.split(/\r?\n/)) {
+        if (line.includes('✓ PASS')) counts.pass += 1;
+        else if (line.includes('✗ FAIL')) counts.fail += 1;
+      }
+    };
+    child.stdout.on('data', onData(process.stdout));
+    child.stderr.on('data', onData(process.stderr));
+    child.on('close', (code) => resolve(code ?? 1));
+  });
+
+  await mongod.stop({ doCleanup: true, force: true }).catch(() => {});
+  if (path.basename(runDir).startsWith('pos-test-') && runDir.startsWith(os.tmpdir())) {
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
+  return { suite: suite.name, file: suite.file, exitCode, ...counts };
+};
+
+const main = async () => {
+  const before = snapshotReal();
+  const results = [];
+  for (const suite of SUITES) {
+    try {
+      results.push(await runSuite(suite));
+    } catch (err) {
+      console.error(`Suite "${suite.name}" could not start: ${err.message}`);
+      results.push({ suite: suite.name, file: suite.file, exitCode: 1, pass: 0, fail: 0, startError: err.message });
+    }
+  }
+
+  const after = snapshotReal();
+  const changed = [];
+  for (const [file, hash] of after) if (before.get(file) !== hash) changed.push(file);
+  for (const file of before.keys()) if (!after.has(file)) changed.push(`${file} (deleted)`);
+
+  console.log('\n================ TEST SUMMARY ================');
+  for (const r of results) {
+    console.log(`${r.exitCode === 0 ? 'PASS' : 'FAIL'}  ${r.suite}: ${r.pass} checks passed, ${r.fail} failed (exit ${r.exitCode})${r.startError ? ` - ${r.startError}` : ''}`);
+  }
+  console.log(`${changed.length === 0 ? 'PASS' : 'FAIL'}  Real data/ and backups/ untouched: ${before.size} files hashed, ${changed.length} changed`);
+  for (const file of changed) console.log(`      changed: ${file}`);
+
+  const totalPass = results.reduce((n, r) => n + r.pass, 0);
+  const totalFail = results.reduce((n, r) => n + r.fail, 0);
+  console.log(`TOTAL: ${totalPass} checks passed, ${totalFail} failed`);
+  process.exit(results.every((r) => r.exitCode === 0) && changed.length === 0 ? 0 : 1);
+};
+
+main();

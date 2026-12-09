@@ -1,4 +1,7 @@
-import http from 'http';
+// Must stay the first import: it validates the sandbox and blocks live databases/network before the app loads.
+import isolation, { prepareIsolatedRun, seedLegacyFixtures } from './test/support/harness.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
 import app from './src/server.js';
 
 const TEST_PORT = 5005;
@@ -7,9 +10,12 @@ const BASE_URL = `http://localhost:${TEST_PORT}/api`;
 async function runTests() {
   console.log('--- STARTING DESSERT SHOP POS E2E VERIFICATION (WITH ADMIN & AUTH) ---');
 
+  await prepareIsolatedRun();
   const server = app.listen(TEST_PORT, () => {
     console.log(`Test server running on port ${TEST_PORT}`);
   });
+  await new Promise((resolve) => server.once('listening', resolve));
+  await seedLegacyFixtures(BASE_URL);
 
   let allPassed = true;
   const assert = (condition, message) => {
@@ -54,6 +60,16 @@ async function runTests() {
     assert(!!loginData.token, 'Received valid JWT token');
     const adminToken = loginData.token;
 
+    // Phase 4 RBAC: order routes require an authenticated Cashier; log the legacy cashier in once up front.
+    const cashierSessionRes = await fetch(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'cashier@nexpos.com', password: 'Cashier@2026' }),
+    });
+    assert(cashierSessionRes.status === 200, 'Legacy cashier fixture can log in (needed for Phase 4 order routes)');
+    const cashierAuth = { Authorization: `Bearer ${(await cashierSessionRes.json()).token}` };
+    const adminAuth = { Authorization: `Bearer ${adminToken}` };
+
     // Test protected /api/auth/me
     const meRes = await fetch(`${BASE_URL}/auth/me`, {
       headers: { Authorization: `Bearer ${adminToken}` },
@@ -72,9 +88,9 @@ async function runTests() {
     const validPinRes = await fetch(`${BASE_URL}/auth/pin-login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: '1234' }),
+      body: JSON.stringify({ pin: process.env.MANAGER_PIN }),
     });
-    assert(validPinRes.status === 200, 'Valid PIN (1234) verified with HTTP 200');
+    assert(validPinRes.status === 200, 'Valid configured manager PIN verified with HTTP 200');
     const pinData = await validPinRes.json();
     assert(!!pinData.token, 'Received valid JWT token for counter manager');
 
@@ -146,7 +162,7 @@ async function runTests() {
 
     const order1Res = await fetch(`${BASE_URL}/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...cashierAuth },
       body: JSON.stringify(takeawayPayload),
     });
 
@@ -184,7 +200,7 @@ async function runTests() {
 
     const order2Res = await fetch(`${BASE_URL}/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...cashierAuth },
       body: JSON.stringify(dineInPayload),
     });
 
@@ -193,23 +209,35 @@ async function runTests() {
     const savedOrder2 = order2Data.data;
     assert(savedOrder2.serviceType === 'Dine in', 'Saved order type is "Dine in"');
     assert(savedOrder2.tableNumber === 'T-4', 'Saved table number is "T-4"');
-    assert(savedOrder2.paymentMethod === 'Cash', 'Payment method is "Cash"');
+    // Phase 4/5 table-order model: dine-in orders are settled later, so the backend records 'Pending' (orderRoutes.js)
+    assert(savedOrder2.paymentMethod === 'Pending', 'Dine-in payment method is "Pending" until the table bill is settled');
+
+    // Sequential order numbers and KOT numbering (existing behaviour, must stay unchanged)
+    const orderSeq = (n) => Number(String(n).match(/(\d+)$/)?.[1]);
+    assert(
+      orderSeq(savedOrder2.orderNumber) === orderSeq(savedOrder1.orderNumber) + 1,
+      `Order numbers are sequential (${savedOrder1.orderNumber} -> ${savedOrder2.orderNumber})`
+    );
+    assert(
+      savedOrder2.kotRecords?.[0]?.kotNumber === `KOT-${savedOrder2.orderNumber}-1`,
+      `Dine-in order receives first KOT number KOT-${savedOrder2.orderNumber}-1`
+    );
 
     // 7. Validations
     console.log('\n[7] Checking Validation on Orders...');
     const emptyOrderRes = await fetch(`${BASE_URL}/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...cashierAuth },
       body: JSON.stringify({ serviceType: 'Takeaway', items: [], paymentMethod: 'UPI' }),
     });
     assert(emptyOrderRes.status === 400, 'Empty cart rejected with HTTP 400 Bad Request');
 
     // 8. Fetch Order by Order Number & List History
     console.log('\n[8] Checking GET /api/orders/:orderNumber and /api/orders...');
-    const fetchOrderRes = await fetch(`${BASE_URL}/orders/${savedOrder1.orderNumber}`);
+    const fetchOrderRes = await fetch(`${BASE_URL}/orders/${savedOrder1.orderNumber}`, { headers: cashierAuth });
     assert(fetchOrderRes.status === 200, `Found order by orderNumber (${savedOrder1.orderNumber})`);
 
-    const allOrdersRes = await fetch(`${BASE_URL}/orders`);
+    const allOrdersRes = await fetch(`${BASE_URL}/orders`, { headers: cashierAuth });
     assert(allOrdersRes.status === 200, 'Order history returned HTTP 200');
     const allOrdersData = await allOrdersRes.json();
     assert(Array.isArray(allOrdersData.data) && allOrdersData.data.length >= 2, `History contains ${allOrdersData.data.length} orders`);
@@ -264,7 +292,7 @@ async function runTests() {
 
     // 11. Filtered Orders (GET /api/orders?serviceType=Takeaway)
     console.log('\n[11] Checking Filtered GET /api/orders...');
-    const filteredTakeawayRes = await fetch(`${BASE_URL}/orders?serviceType=Takeaway`);
+    const filteredTakeawayRes = await fetch(`${BASE_URL}/orders?serviceType=Takeaway`, { headers: cashierAuth });
     assert(filteredTakeawayRes.status === 200, 'Filter by serviceType=Takeaway returned HTTP 200');
     const filteredTakeawayData = await filteredTakeawayRes.json();
     assert(
@@ -312,7 +340,7 @@ async function runTests() {
 
     // 13. Inventory Summary API (GET /api/products/inventory)
     console.log('\n[13] Checking GET /api/products/inventory...');
-    const inventoryRes = await fetch(`${BASE_URL}/products/inventory`);
+    const inventoryRes = await fetch(`${BASE_URL}/products/inventory`, { headers: adminAuth });
     assert(inventoryRes.status === 200, 'GET /api/products/inventory returns HTTP 200');
     const inventoryData = await inventoryRes.json();
     assert(inventoryData.data.length > 0, `Inventory returned ${inventoryData.data.length} items`);
@@ -353,7 +381,7 @@ async function runTests() {
     const stockBeforeOrder = adjustedData.data.stockQuantity;
     const orderStockRes = await fetch(`${BASE_URL}/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...cashierAuth },
       body: JSON.stringify({
         serviceType: 'Takeaway',
         paymentMethod: 'UPI',
@@ -386,10 +414,8 @@ async function runTests() {
       checkedProd.stockQuantity === stockBeforeOrder - 2,
       `Product stock deducted by 2: ${stockBeforeOrder} -> ${checkedProd.stockQuantity}`
     );
-    assert(
-      checkedProd.stockHistory.some((h) => h.type === 'sold'),
-      'Stock history logged sale deduction'
-    );
+    // Phase 5 projection: the product list intentionally omits the heavy stockHistory array
+    assert(checkedProd.stockHistory === undefined, 'Product list omits stockHistory (Phase 5 projection)');
 
     // 16. Manager Authentication & Role Verification
     console.log('\n[16] Checking Dedicated Manager Login (POST /api/auth/login)...');
@@ -665,6 +691,14 @@ async function runTests() {
     );
     assert(!hasRawPassword, 'Activity logs strictly sanitize passwords (no credentials logged)');
 
+    // 27. Sandbox integrity: nothing escaped the isolated environment
+    console.log('\n[27] Checking test sandbox integrity...');
+    assert(isolation.unexpectedBlockedCount() === 0, 'No external network or database access was attempted during the run');
+    assert(
+      fs.existsSync(path.join(isolation.dataDir, 'orders_cache.json')),
+      'Order cache was written to the isolated temp directory (not the real backend/data)'
+    );
+
     console.log('\n-------------------------------------------------');
     if (allPassed) {
       console.log('>>> ALL VERIFICATION CHECKS PASSED SUCCESSFULLY! <<<');
@@ -679,4 +713,7 @@ async function runTests() {
   }
 }
 
-runTests();
+runTests().catch((err) => {
+  console.error('E2E harness error:', err);
+  process.exit(1);
+});

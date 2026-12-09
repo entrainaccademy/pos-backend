@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node test-e2e.mjs"
+    "test": "node test/run-tests.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -20,6 +20,7 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "mongodb-memory-server": "^10.4.3",
     "nodemon": "^3.1.9"
   }
 }

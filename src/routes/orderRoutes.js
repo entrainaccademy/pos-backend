@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import Order from '../models/Order.js';
 import RestaurantTable from '../models/RestaurantTable.js';
+import { getDataDir } from '../config/paths.js';
 import { getEffectiveSettings } from './settingRoutes.js';
 import { deductStockForOrder } from './productRoutes.js';
 import { authenticateUser, decodeAuthToken, requirePermission } from '../middleware/authMiddleware.js';
@@ -27,7 +28,7 @@ const router = express.Router();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.resolve(__dirname, '../../data');
+const DATA_DIR = getDataDir();
 const ORDERS_CACHE_FILE = path.join(DATA_DIR, 'orders_cache.json');
 
 // Persistent and memory order store

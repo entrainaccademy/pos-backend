@@ -3,10 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mongoose from 'mongoose';
 import { createTenantModelProxy } from '../config/tenantDbManager.js';
+import { getDataDir } from '../config/paths.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.resolve(__dirname, '../../data');
+const DATA_DIR = getDataDir();
 const TX_CACHE_FILE = path.join(DATA_DIR, 'inventory_transactions_cache.json');
 
 const inventoryTransactionSchema = new mongoose.Schema(

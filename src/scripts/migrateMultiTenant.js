@@ -19,13 +19,16 @@ import Shift from '../models/Shift.js';
 import Attendance from '../models/Attendance.js';
 import ActivityLog from '../models/ActivityLog.js';
 import { PERMISSIONS } from '../config/permissions.js';
+import { getBackupDir } from '../config/paths.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Ensure .env is loaded
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
-dotenv.config();
+// Ensure .env is loaded (skipped under the isolated test harness so production credentials are never read)
+if (process.env.NODE_ENV !== 'test') {
+  dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+  dotenv.config();
+}
 
 export const DEFAULT_TENANT_ID = 'shop_laban_01';
 export const DEFAULT_SHOP_NAME = 'NexPOS';
@@ -44,7 +47,7 @@ export async function runMultiTenantMigration() {
   }
 
   // 1. Create backup directory
-  const backupDir = path.resolve(__dirname, '../../backups');
+  const backupDir = getBackupDir();
   if (!fs.existsSync(backupDir)) {
     fs.mkdirSync(backupDir, { recursive: true });
   }
