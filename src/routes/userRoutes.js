@@ -900,7 +900,7 @@ router.post('/', requirePermission(PERMISSIONS.USERS_MANAGE), async (req, res, n
           hasInitialPassword ? 'USER_WELCOME_EMAIL_FAILED' : 'USER_ACTIVATION_EMAIL_FAILED',
           'User',
           `${hasInitialPassword ? 'Welcome' : 'Activation'} email failed for ${createdUser.email}: ${createdUser.lastEmailError}`,
-          { targetId: createdUser._id, targetName: createdUser.name, outcome: 'FAILED' }
+          { targetId: createdUser._id, targetName: createdUser.name, outcome: 'FAILURE' }
         );
       }
 

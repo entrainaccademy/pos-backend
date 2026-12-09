@@ -494,7 +494,7 @@ router.post('/shops', async (req, res, next) => {
             'SHOP_REGISTRATION_EMAIL_FAILED',
             'Shop',
             `Registration email failed for ${cleanAdminEmail} (${createdShop.registrationEmailError})`,
-            { targetId: cleanShopId, targetName: name, outcome: 'FAILED' }
+            { targetId: cleanShopId, targetName: name, outcome: 'FAILURE' }
           );
         }
         await createdShop.save();
