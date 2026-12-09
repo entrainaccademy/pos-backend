@@ -150,56 +150,17 @@ export const syncTenantUsersToMaster = async () => {
 
 // Note: initAdminAccount() is invoked explicitly by server.js after connectDB() succeeds.
 
-// POST /api/auth/pin-login - Quick counter manager unlock with 4-digit PIN
-router.post('/pin-login', async (req, res, next) => {
-  try {
-    const { pin } = req.body;
-    const defaultPin = process.env.MANAGER_PIN || '1234';
-
-    if (!pin || String(pin).trim() !== String(defaultPin).trim()) {
-      return res.status(401).json({
-        success: false,
-        error: 'Invalid 4-digit Manager PIN. Default PIN is 1234.',
-      });
-    }
-
-    const jwtSecret = process.env.JWT_SECRET || 'laban_pos_fallback_jwt_secret';
-    const session = parseClientSession(req);
-    const token = jwt.sign(
-      {
-        id: 'manager_counter',
-        email: 'counter@nexpos.pos',
-        role: 'admin',
-        name: 'Counter Manager',
-        branch: 'Main Branch',
-        tenantId: req.headers['x-tenant-id'] || 'default',
-        sessionId: session.sessionId,
-      },
-      jwtSecret,
-      { expiresIn: '24h' }
-    );
-
-    res.status(200).json({
-      success: true,
-      message: 'Manager PIN verified successfully',
-      token,
-      sessionId: session.sessionId,
-      admin: {
-        email: 'counter@nexpos.pos',
-        role: 'admin',
-        name: 'Counter Manager',
-        sessionId: session.sessionId,
-      },
-      user: {
-        email: 'counter@nexpos.pos',
-        role: 'admin',
-        name: 'Counter Manager',
-        sessionId: session.sessionId,
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
+// POST /api/auth/pin-login - TEMPORARILY DISABLED (Step 8.4.2).
+// The former global 4-digit PIN issued an unrestricted admin token for a client-chosen tenant. It stays
+// disabled until the per-staff, per-shop PIN redesign (Step 8.5). This handler never reads the request body,
+// never issues a token and never creates a session.
+router.post('/pin-login', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  return res.status(503).json({
+    success: false,
+    code: 'PIN_LOGIN_DISABLED',
+    error: 'Manager PIN unlock is temporarily disabled. Please sign in with your email and password.',
+  });
 });
 
 // POST /api/auth/login - Unified multi-tenant login

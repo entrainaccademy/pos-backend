@@ -76,23 +76,25 @@ async function runTests() {
     });
     assert(meRes.status === 200, 'Session verified via /api/auth/me');
 
-    // 2.1 Test Counter Manager 4-Digit PIN Login (POST /api/auth/pin-login)
-    console.log('\n[2.1] Checking Counter Manager PIN Login (POST /api/auth/pin-login)...');
+    // 2.1 Manager PIN login is TEMPORARILY DISABLED (Step 8.4.2) until the per-staff PIN redesign (Step 8.5).
+    // Previously: invalid PIN -> 401, valid PIN -> 200 + admin token. Now neither may ever yield credentials.
+    console.log('\n[2.1] Checking Manager PIN Login is disabled and never issues credentials (POST /api/auth/pin-login)...');
     const wrongPinRes = await fetch(`${BASE_URL}/auth/pin-login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: '9999' }),
     });
-    assert(wrongPinRes.status === 401, 'Invalid PIN rejected with HTTP 401');
+    const wrongPinBody = await wrongPinRes.json();
+    assert(wrongPinRes.status === 503 && wrongPinBody.code === 'PIN_LOGIN_DISABLED', 'Invalid PIN is refused: PIN login is disabled (HTTP 503)');
 
     const validPinRes = await fetch(`${BASE_URL}/auth/pin-login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: process.env.MANAGER_PIN }),
     });
-    assert(validPinRes.status === 200, 'Valid configured manager PIN verified with HTTP 200');
     const pinData = await validPinRes.json();
-    assert(!!pinData.token, 'Received valid JWT token for counter manager');
+    assert(validPinRes.status === 503 && pinData.code === 'PIN_LOGIN_DISABLED', 'Even the configured manager PIN is refused: PIN login is disabled (HTTP 503)');
+    assert(!pinData.token && !wrongPinBody.token && !pinData.admin && !pinData.user && !pinData.sessionId, 'PIN endpoint never returns a token, user or session');
 
     // 3. Admin Product Creation & Authorization Protection
     console.log('\n[3] Checking Protected Product Creation (POST /api/products)...');

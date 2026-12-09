@@ -6,6 +6,13 @@ import { PERMISSIONS, PLATFORM_ONLY_PERMISSIONS, resolveUserPermissions } from '
 import { getTenantDb, tenantStorage } from '../config/tenantDbManager.js';
 
 const DECODED_TOKEN_SYM = Symbol('decodedAuthToken');
+
+// User ids that only ever existed as hardcoded demo / manager-PIN "counter" accounts. They have no user
+// record and must never authenticate, even when a token carrying them is correctly signed. Every legacy
+// token carried one of these ids; matching on id (never on e-mail) cannot lock out a real account.
+const LEGACY_COUNTER_IDS = new Set(['manager_counter', 'cashier_counter', 'admin_counter']);
+
+export const isLegacyCounterIdentity = (claims) => LEGACY_COUNTER_IDS.has(String(claims?.id ?? ''));
 const AUTH_CONTEXT_SYM = Symbol('resolvedAuthContext');
 
 const AUTH_USER_PROJECTION = {
@@ -53,36 +60,17 @@ export const decodeAuthToken = (req) => {
     return cacheResult(null);
   }
 
-  const lowerToken = token.toLowerCase();
-
-  // Support explicit local/offline demo tokens only (never match JWTs containing '.')
-  if (
-    !token.includes('.') &&
-    (lowerToken === 'local_dev_admin_1234' ||
-      lowerToken === 'local_counter_manager_1234' ||
-      lowerToken === 'local_counter_cashier_1234' ||
-      lowerToken === 'pos_counter_token' ||
-      lowerToken === 'local_manager_token')
-  ) {
-    const isSuperAdmin = lowerToken.includes('superadmin');
-    const isCashier = lowerToken.includes('cashier') || lowerToken === 'pos_counter_token';
-    const isManager = lowerToken.includes('manager');
-    const role = isSuperAdmin ? 'superadmin' : (isCashier ? 'cashier' : (isManager ? 'manager' : 'admin'));
-    return cacheResult({
-      id: isCashier ? 'cashier_counter' : (isManager ? 'manager_counter' : 'admin_counter'),
-      email: isCashier ? 'cashier@nexpos.pos' : (isManager ? 'manager@nexpos.pos' : 'counter@nexpos.pos'),
-      role,
-      name: isCashier ? 'Counter Cashier' : (isManager ? 'Store Manager' : 'Counter Manager'),
-      tenantId: 'shop_laban_01',
-      branch: 'Main Branch - Indiranagar',
-      status: 'active',
-      permissions: resolveUserPermissions({ role }),
-    });
-  }
-
   const secret = process.env.JWT_SECRET || 'laban_pos_fallback_jwt_secret';
   try {
-    return cacheResult(jwt.verify(token, secret));
+    const verified = jwt.verify(token, secret);
+    if (isLegacyCounterIdentity(verified)) {
+      // Tokens issued by the removed manager-PIN / demo flow can never authenticate again
+      if (req && typeof req === 'object') {
+        req._jwtErrorName = 'LegacyCounterTokenRejected';
+      }
+      return cacheResult(null);
+    }
+    return cacheResult(verified);
   } catch (err) {
     if (req && typeof req === 'object') {
       req._jwtErrorName = err?.name || 'JsonWebTokenError';
@@ -97,14 +85,8 @@ export const decodeAuthToken = (req) => {
 export async function getLiveUser(decoded, options = {}) {
   if (!decoded) return null;
 
-  // If mock/counter token
-  if (['manager_counter', 'cashier_counter', 'admin_counter'].includes(decoded.id)) {
-    return {
-      ...decoded,
-      status: 'active',
-      permissions: resolveUserPermissions(decoded),
-    };
-  }
+  // Legacy demo / manager-PIN counter identities have no user record and never authenticate
+  if (isLegacyCounterIdentity(decoded)) return null;
 
   const includeAvatar = Boolean(options.includeAvatar);
   const projection = includeAvatar ? { ...AUTH_USER_PROJECTION, avatar: 1 } : AUTH_USER_PROJECTION;

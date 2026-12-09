@@ -53,3 +53,53 @@ Running a suite directly (`node test-e2e.mjs`) is refused by the guard.
 | `package.json` | `test` script runs the runner; adds `mongodb-memory-server` as a devDependency | Standard test command |
 
 No route, model schema, billing, inventory-deduction, KOT-numbering or tenant-scoping logic was changed.
+
+## Frontend smoke test (manual, reproducible procedure)
+
+The browser smoke test is not part of `npm test` (the frontend repository has no test runner and
+`puppeteer-core` is deliberately not a dependency). It was run for Step 8.4.2 as follows. It uses only synthetic
+accounts, a temporary database and loopback networking. Never point it at a real deployment or a real `.env`.
+
+**1. Isolated backend.** Start the backend exactly as the test runner does: a temporary `mongod` on `127.0.0.1`, a
+scrubbed environment (`NODE_ENV=test`, generated `JWT_SECRET` and passwords, temp cache/backup folders, empty email
+key), `test/support/isolation.mjs` loaded first, then `prepareIsolatedRun()` and
+`seedLegacyFixtures()` from `test/support/harness.mjs`, listening on `127.0.0.1:5005`
+(`POS_TEST_APP_PORTS=5005`). Create one synthetic waiter and one kitchen user through the API. All passwords are
+random or the public test fixtures in `test/support/fixtures.mjs`.
+
+**2. Frontend bundle.** Build the production bundle with the API address set at build time and a scratch output folder,
+so the repository `.env` and `dist/` are not used:
+`VITE_API_BASE_URL=http://localhost:5005/api npx vite build --outDir <scratch>/dist --emptyOutDir`.
+Serve that folder with any static file server on `localhost:5180`.
+
+**3. Browser.** Launch Chrome headless through `puppeteer-core`. Create a **separate browser context per scenario**
+(one shared profile leaks tokens between portals and produces false failures). Intercept every request to the API
+and record its `Authorization` header and path.
+
+**4. Scenarios** (all must pass):
+
+| Group | Check |
+|---|---|
+| A. Sessions, per portal (admin, manager, cashier, waiter, kitchen) | Log in through the API, place the token in `localStorage`, open the portal: it renders (page text present), no uncaught page errors, every API request carries only that user's token, no `/auth/pin-login` request, and the session survives a reload. |
+| B. UI login | Open `/login`, fill the email and password fields, press **Sign In**: a portal token appears in storage and the app navigates to the portal. |
+| C. Network interruption | (1) Signed out with the API aborted: no token is created, the app stays on the login screen, no PIN or demo request is made. (2) Signed in, then reload with the API aborted: the user's own token is kept, no other token appears, requests carry only that token. |
+| D. Legacy token in storage | Put a former demo token in `localStorage` and open a portal: the API answers `401` on `/auth/me` and the app clears the token and returns to `/login`. |
+
+**5. Manager PIN modal.** It is not mounted anywhere in the app, so render it in isolation (for example with `esbuild`
+plus `react-dom/server`, defining `import.meta.env`) and confirm: the disabled notice is present, there is no keypad or
+Unlock button, no default-PIN hint, the email/password sign-in button is present, and a closed modal renders nothing.
+
+**6. Clean up.** Stop the processes you started (by PID), remove the temporary run folder, and confirm no `mongod`
+process, no `pos-test-*` folder and no listener on ports 5005 and 5180 remain.
+
+Last recorded result (Step 8.4.2): 44 passed, 0 failed.
+
+## Requirements recorded for Step 8.4.5 (not yet implemented)
+
+- Authentication tests over the real WebSocket transport (the current Socket.IO checks use long-polling).
+- Socket.IO reconnection and session-recovery tests.
+- Authentication coverage for all 11 roles.
+- Smoke-test coverage for all eight portals.
+- Expired, revoked and deactivated session behaviour.
+- Network interruption and recovery regression.
+- Full billing, KOT and inventory regression.

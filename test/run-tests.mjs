@@ -20,8 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009)
-const APP_PORTS = [5005, 5006, 5007, 5008, 5009];
+// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010)
+const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010];
 
 // Never download a MongoDB binary during a test run; it must be installed beforehand (see test/README.md).
 process.env.MONGOMS_RUNTIME_DOWNLOAD = 'false';
@@ -32,6 +32,7 @@ const SUITES = [
   { name: 'Multi-tenant & super admin', file: 'test-multitenant.mjs' },
   { name: 'ActivityLog failure paths', file: 'test/activity-log.test.mjs' },
   { name: 'ActivityLog storekeeper role', file: 'test/activity-log-roles.test.mjs' },
+  { name: 'Auth bypass removal & PIN disablement', file: 'test/auth-bypass.test.mjs' },
 ];
 
 const hashTree = (dirName) => {
