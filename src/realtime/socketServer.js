@@ -202,11 +202,48 @@ export function emitToTenant(tenantId, eventName, payload = {}) {
  */
 export function serializeRealtimeOrder(order, extra = {}) {
   if (!order) return null;
-  const kotRecords = Array.isArray(order.kotRecords) ? order.kotRecords : [];
+  const orderId = String(order._id || order.id || '');
+  const kotRecords = Array.isArray(order.kotRecords)
+    ? order.kotRecords.map((k) => ({
+        kotNumber: k.kotNumber || '',
+        printedAt: k.printedAt || null,
+        notes: k.notes || '',
+        addedBy: k.addedBy || '',
+        items: Array.isArray(k.items)
+          ? k.items.map((ki) => ({
+              name: ki.name || '',
+              category: ki.category || '',
+              price: Number(ki.price || 0),
+              quantity: Number(ki.quantity || 1),
+              total: Number(ki.total || 0),
+              notes: ki.notes || '',
+            }))
+          : [],
+      }))
+    : [];
+  const items = Array.isArray(order.items)
+    ? order.items.map((it) => ({
+        ...(it._id ? { _id: String(it._id) } : {}),
+        ...(it.product ? { product: String(it.product) } : {}),
+        ...(it.recipeId ? { recipeId: String(it.recipeId) } : {}),
+        itemType: it.itemType || (it.recipeId ? 'recipe' : 'product'),
+        name: it.name || '',
+        variantName: it.variantName || it.variant || '',
+        category: it.category || '',
+        price: Number(it.price || 0),
+        quantity: Number(it.quantity || 1),
+        total: Number(it.total || 0),
+        notes: it.notes || '',
+      }))
+    : [];
   const latestKot = kotRecords.length > 0 ? kotRecords[kotRecords.length - 1] : null;
   return {
-    orderId: String(order._id || order.id || ''),
+    _id: orderId,
+    id: orderId,
+    orderId,
     orderNumber: order.orderNumber || '',
+    pickupToken: order.pickupToken || '',
+    billNumber: order.billNumber || '',
     tenantId: String(order.tenantId || ''),
     serviceType: order.serviceType || 'Dine in',
     tableId: order.tableId ? String(order.tableId) : null,
@@ -214,14 +251,22 @@ export function serializeRealtimeOrder(order, extra = {}) {
     tableNames: Array.isArray(order.tableNames) ? order.tableNames : [],
     orderStatus: order.orderStatus || 'CONFIRMED',
     paymentStatus: order.paymentStatus || 'PENDING',
+    paymentMethod: order.paymentMethod || 'Pending',
     kotNumber: extra.kotNumber || latestKot?.kotNumber || null,
     kotCount: kotRecords.length,
-    itemCount: Array.isArray(order.items)
-      ? order.items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0)
-      : 0,
+    kotRecords,
+    items,
+    itemCount: items.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0),
     subtotal: Number(order.subtotal || 0),
+    discount: Number(order.discount || 0),
+    discountPercent: Number(order.discountPercent || 0),
+    tax: Number(order.tax || 0),
+    taxRate: Number(order.taxRate ?? 5),
+    taxPricingType: order.taxPricingType || 'exclusive',
+    gstEnabled: order.gstEnabled !== false,
     total: Number(order.total || 0),
     kitchenNotes: order.kitchenNotes || '',
+    createdAt: order.createdAt || order.updatedAt || new Date().toISOString(),
     updatedAt: order.updatedAt || order.createdAt || new Date().toISOString(),
     ...extra,
   };
@@ -229,15 +274,23 @@ export function serializeRealtimeOrder(order, extra = {}) {
 
 export function serializeRealtimeTable(table, extra = {}) {
   if (!table) return null;
+  const tableId = String(table._id || table.id || '');
   return {
-    tableId: String(table._id || table.id || ''),
+    _id: tableId,
+    id: tableId,
+    tableId,
     tenantId: String(table.tenantId || ''),
     name: table.name || '',
+    section: table.section || 'Main Area',
     status: table.status || 'Available',
     capacity: Number(table.capacity || 4),
     isActive: table.isActive !== false,
     currentOrderId: table.currentOrderId ? String(table.currentOrderId) : null,
     currentOrderNumber: table.currentOrderNumber || '',
+    isMergedPrimary: Boolean(table.isMergedPrimary),
+    mergedWithTableId: table.mergedWithTableId ? String(table.mergedWithTableId) : null,
+    mergedTableIds: Array.isArray(table.mergedTableIds) ? table.mergedTableIds : [],
+    mergedTableNames: Array.isArray(table.mergedTableNames) ? table.mergedTableNames : [],
     ...extra,
   };
 }
