@@ -4,3 +4,29 @@
 .env.*
 !.env.example
 node_modules/
+
+# Runtime database backups and disk caches: contain business data, personal data and password hashes.
+# Directories are kept in the repo with a .gitkeep placeholder; their contents are never committed.
+/backups/*
+!/backups/.gitkeep
+/data/*
+!/data/.gitkeep
+
+# Database exports, dumps and key material
+*.dump
+*.bson
+*.sql
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs and OS/editor files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
