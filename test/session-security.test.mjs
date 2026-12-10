@@ -592,14 +592,15 @@ async function run() {
         const u = await mkUser(tokenA, 'cashier');
         const w = await wsConnect(u.token);
         const before = getRealtimeSweepStats();
-        await cmd({ configureFailPoint: 'failCommand', mode: { times: 1 }, data: { failCommands: ['find'], blockConnection: true, blockTimeMS: blockMs } });
+        // every find is held for the window (not just the next one), so an unrelated background read cannot absorb the fault
+        await cmd({ configureFailPoint: 'failCommand', mode: 'alwaysOn', data: { failCommands: ['find'], blockConnection: true, blockTimeMS: blockMs } });
         const t0 = Date.now();
         const ms = await waitFor(() => w.closed, maxDropMs + 3000, 25);
         const after = getRealtimeSweepStats();
         assert(ms !== null && ms <= maxDropMs && ms >= minDropMs && errCode(w) === 'AUTHORIZATION_UNAVAILABLE' && after.deadlineExpiries === before.deadlineExpiries + 1, `${label}: the stalled check is cut off by the watchdog and the socket is dropped after ${ms} ms (watchdog ${timeoutMs + 500} ms, stall ${blockMs} ms, allowed window ${minDropMs}-${maxDropMs} ms)`);
         assert(emitToTenant(A, 'menu:itemUpdated', { probe: 'stalled' }) === false, `${label}: events are suppressed while authorization cannot be verified`);
-        await sleep(Math.max(0, blockMs + 400 - (Date.now() - t0)));
         await cmd({ configureFailPoint: 'failCommand', mode: 'off' });
+        await sleep(Math.max(0, blockMs + 600 - (Date.now() - t0))); // let the held reads drain
         w.ws.close();
         await idle();
       };
@@ -800,12 +801,94 @@ async function run() {
         if (!shouldWork) assert(status === 401 && !w.connected, `Future/over-long token (${label}) is refused over HTTP (${status}) and at the WebSocket handshake`);
       }
       assert(httpOk && wsOk, 'HTTP and Socket.IO agree on every live time-claim case, including the accepted 3 s clock-skew token');
-      assert((await api('GET', '/auth/me', { token: liveUser.token })).status === 200 && (await wsConnect(liveUser.token)).connected, 'A legitimate session still authenticates over HTTP and Socket.IO');
+      const liveWs = await wsConnect(liveUser.token);
+      assert((await api('GET', '/auth/me', { token: liveUser.token })).status === 200 && liveWs.connected, 'A legitimate session still authenticates over HTTP and Socket.IO');
+      liveWs.ws.close();
       await waitFor(() => getIO().of('/').sockets.size === 0, 3000);
     }
 
     // ======================================================================================================
-    console.log('\n[13] Sandbox integrity...');
+    console.log('\n[13] Step 8.4.3A: portal/session isolation, logout side effects and failure modes...');
+    {
+      const attendanceOf = async (u) => client().db(dbOf(A)).collection('attendances').find({ userId: String(u.id) }).toArray();
+      const open = async (u) => (await attendanceOf(u)).filter((r) => r.clockOut === null || r.clockOut === undefined);
+      const adminB = await login(process.env.ADMIN_EMAIL, process.env.ADMIN_INITIAL_PASSWORD); // a second, independent admin session
+      const mgr = await mkUser(tokenA, 'manager');
+      const csh1 = await mkUser(tokenA, 'cashier');
+      const csh2 = await mkUser(tokenA, 'cashier');
+      assert((await open(csh1)).length === 1 && (await open(csh2)).length === 1, 'Precondition: each cashier login created exactly one open attendance record');
+      const [wsAdmin, wsMgr, wsC1, wsC2] = await Promise.all([wsConnect(adminB), wsConnect(mgr.token), wsConnect(csh1.token), wsConnect(csh2.token)]);
+      assert([wsAdmin, wsMgr, wsC1, wsC2].every((w) => w.connected), 'Admin, manager and two cashiers each hold their own realtime connection');
+      emitToTenant(A, 'menu:itemUpdated', { probe: 'before-logouts' });
+      await sleep(400);
+      assert([wsAdmin, wsMgr, wsC1, wsC2].every((w) => w.events.some((e) => e[1]?.probe === 'before-logouts')), 'A tenant event reaches every portal\'s socket (tenant room delivery)');
+
+      // admin sign-out affects only the admin session
+      assert((await api('POST', '/auth/logout', { token: adminB })).status === 200, 'Admin logout succeeds');
+      assert((await api('GET', '/auth/me', { token: adminB })).status === 401 && (await api('GET', '/auth/me', { token: tokenA })).status === 200, 'Admin logout revokes only that admin session (another admin session survives)');
+      assert((await waitFor(() => wsAdmin.closed, 2000)) !== null && !wsMgr.closed && !wsC1.closed && !wsC2.closed, 'Only the admin socket was disconnected');
+      assert((await open(csh1)).length === 1 && (await open(csh2)).length === 1, 'Admin logout did not check out any cashier');
+      assert((await api('GET', '/products', { token: mgr.token })).status === 200 && (await api('GET', '/products', { token: csh1.token })).status === 200, 'Manager and cashier sessions are unaffected by the admin logout');
+
+      // manager sign-out
+      assert((await api('POST', '/auth/logout', { token: mgr.token })).status === 200 && (await api('GET', '/auth/me', { token: mgr.token })).status === 401, 'Manager logout revokes the manager session');
+      assert((await waitFor(() => wsMgr.closed, 2000)) !== null && !wsC1.closed && !wsC2.closed && (await open(csh1)).length === 1 && (await open(csh2)).length === 1, 'Manager logout leaves the cashiers\' sessions, sockets and attendance untouched');
+
+      // cashier sign-out: that cashier only, attendance checked out once
+      const out = await api('POST', '/auth/logout', { token: csh1.token });
+      const recs1 = await attendanceOf(csh1);
+      assert(out.status === 200 && recs1.length === 1 && recs1[0].clockOut && recs1[0].shiftStatus === 'Checked Out', 'Cashier logout checks out that cashier\'s open attendance record (exactly one record)');
+      assert((await open(csh2)).length === 1 && (await api('GET', '/products', { token: csh2.token })).status === 200 && !wsC2.closed, 'The other cashier keeps its open attendance, session and socket');
+      assert((await waitFor(() => wsC1.closed, 2000)) !== null && errCode(wsC1) === 'SESSION_REVOKED', 'The signed-out cashier\'s own socket was disconnected');
+      const again = await api('POST', '/auth/logout', { token: csh1.token });
+      assert(again.status === 401 && (await attendanceOf(csh1)).length === 1, 'Reusing the revoked token fails and does not create a duplicate checkout');
+      const reconnect = await wsConnect(csh1.token);
+      assert(!reconnect.connected, 'The revoked session cannot reconnect');
+      reconnect.ws.close();
+      emitToTenant(A, 'menu:itemUpdated', { probe: 'after-logouts' });
+      await sleep(400);
+      assert(wsC2.events.some((e) => e[1]?.probe === 'after-logouts') && !wsC1.events.some((e) => e[1]?.probe === 'after-logouts'), 'Realtime events still reach the remaining session and not the revoked one');
+
+      // logout-all / logout-other are session operations: scoped to the user, and (existing rule, unchanged) no attendance checkout
+      const c2b = await login(csh2.email, csh2.password);
+      assert((await api('POST', '/users/sessions/logout-other', { token: c2b })).status === 200 && (await open(csh2)).length === 1, 'Logout-other-devices keeps the current session and does not change attendance');
+      assert((await api('GET', '/auth/me', { token: c2b })).status === 200 && (await api('GET', '/auth/me', { token: csh2.token })).status === 401, 'Logout-other-devices preserved only the calling session');
+      assert((await api('POST', '/users/sessions/logout-all', { token: c2b })).status === 200 && (await api('GET', '/auth/me', { token: tokenA })).status === 200 && (await open(csh2)).length === 1, 'Logout-all ends only this user\'s sessions (the admin session is unaffected); attendance rules are unchanged');
+
+      // failed logout: the server must not claim a revocation that did not happen
+      const flaky = await mkUser(tokenA, 'cashier');
+      await cmd({ configureFailPoint: 'failCommand', mode: { times: 1 }, data: { failCommands: ['update'], errorCode: 2 } });
+      const failed = await api('POST', '/auth/logout', { token: flaky.token });
+      await cmd({ configureFailPoint: 'failCommand', mode: 'off' });
+      assert(failed.status >= 500 && failed.json?.success !== true, `A logout whose session update fails is answered with an error (HTTP ${failed.status}), never success`);
+      assert((await api('GET', '/auth/me', { token: flaky.token })).status === 200 && (await open(flaky)).length === 1, 'After the failed logout the session really is still valid and attendance untouched (nothing was falsely revoked)');
+      assert((await api('POST', '/auth/logout', { token: flaky.token })).status === 200 && (await api('GET', '/auth/me', { token: flaky.token })).status === 401, 'A retried logout succeeds and revokes the session');
+
+      // database outage during logout (production fail-closed)
+      const outageUser = await mkUser(tokenA, 'cashier');
+      process.env.RENDER = 'true';
+      await mongoose.disconnect();
+      await sleep(150);
+      const during = await api('POST', '/auth/logout', { token: outageUser.token });
+      delete process.env.RENDER;
+      await mongoose.connect(isolation.allowedMongoUri);
+      await sleep(300);
+      assert(during.status === 503 && during.json?.success !== true, `Logout during a database outage is answered 503, not success (HTTP ${during.status})`);
+      assert((await api('GET', '/auth/me', { token: outageUser.token })).status === 200 && (await open(outageUser)).length === 1, 'After recovery the session is still valid (the outage logout revoked nothing) and can be signed out again');
+      assert((await api('POST', '/auth/logout', { token: outageUser.token })).status === 200, 'Logout after recovery succeeds');
+
+      // other sessions of the same user survive a normal logout; sockets are session-owned
+      const dev1 = await mkUser(tokenA, 'waiter');
+      const dev2 = await login(dev1.email, dev1.password);
+      const [w1, w2] = await Promise.all([wsConnect(dev1.token), wsConnect(dev2)]);
+      await api('POST', '/auth/logout', { token: dev1.token });
+      assert((await waitFor(() => w1.closed, 2000)) !== null && !w2.closed && (await api('GET', '/auth/me', { token: dev2 })).status === 200, 'Two devices of one user: signing out one ends only its session and socket');
+      for (const w of [wsC2, w2]) w.ws.close();
+      assert((await waitFor(() => getIO().of('/').sockets.size === 0 && getRealtimeSweepStats().timers === 0, 6000)) !== null, 'Timers and listeners are cleaned up after the portal tests (no sockets, no sweep timer)');
+    }
+
+    // ======================================================================================================
+    console.log('\n[14] Sandbox integrity...');
     assert(!warnings.some((w) => w.includes('AUDIT_LOG_ERROR')), 'No [AUDIT_LOG_ERROR] warning was emitted');
     assert(isolation.unexpectedBlockedCount() === 0, 'No external network or database access was attempted');
     console.log('\n-------------------------------------------------');
