@@ -63,35 +63,23 @@ let adminInitCompleted = false;
 let adminInitPromise = null;
 
 /**
- * Initializes Platform Super Admin in platform_master once after MongoDB connects.
- * Preserves existing administrator passwords and accounts.
+ * Platform startup housekeeping after MongoDB connects. It NEVER creates, changes or resets any account.
+ * If no Super Admin exists yet it only prints how to provision one explicitly (npm run provision:superadmin);
+ * there is no default account and no recovery account.
  */
-export const initAdminAccount = async () => {
+export const initPlatformRegistry = async () => {
   if (mongoose.connection.readyState !== 1) return false;
   if (adminInitCompleted) return true;
   if (adminInitPromise) return adminInitPromise;
 
-  const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || 'superadmin@posplatform.com').toLowerCase().trim();
-  const superAdminPassword = process.env.SUPER_ADMIN_INITIAL_PASSWORD || 'PlatformMaster@2026';
-
   adminInitPromise = (async () => {
     try {
-      const existingSuperAdmin = await MasterUser.findOne({ email: superAdminEmail }).select('_id email').lean();
-      if (!existingSuperAdmin) {
-        const hashedSuperAdminPassword = await bcrypt.hash(superAdminPassword, 10);
-        await MasterUser.create({
-          name: 'Platform Super Admin',
-          email: superAdminEmail,
-          password: hashedSuperAdminPassword,
-          role: 'superadmin',
-          tenantId: null,
-          databaseName: 'platform_master',
-          shopName: 'Platform Central',
-          branch: 'Global Operations',
-          status: 'active',
-          permissions: Object.values(PERMISSIONS),
-        });
-        console.log(`[AUTH] Platform Super Admin account initialized in platform_master for ${superAdminEmail}`);
+      const hasSuperAdmin = await MasterUser.exists({ role: 'superadmin' });
+      if (!hasSuperAdmin) {
+        console.warn(
+          '[SETUP] No Super Admin account exists in the platform database. No default account is created. ' +
+            'Provision one explicitly with: npm run provision:superadmin (see the README, "Initial Super Admin provisioning").'
+        );
       }
 
       // Sync tenant users into platform_master MasterUser registry for fast discovery
@@ -99,7 +87,7 @@ export const initAdminAccount = async () => {
       adminInitCompleted = true;
       return true;
     } catch (err) {
-      console.warn('[AUTH] Super Admin account initialization note:', err.message);
+      console.warn('[AUTH] Platform registry initialization note:', err.message);
       return false;
     } finally {
       adminInitPromise = null;
@@ -150,7 +138,7 @@ export const syncTenantUsersToMaster = async () => {
   }
 };
 
-// Note: initAdminAccount() is invoked explicitly by server.js after connectDB() succeeds.
+// Note: initPlatformRegistry() is invoked explicitly by server.js after connectDB() succeeds.
 
 // POST /api/auth/pin-login - TEMPORARILY DISABLED (Step 8.4.2).
 // The former global 4-digit PIN issued an unrestricted admin token for a client-chosen tenant. It stays
@@ -178,38 +166,23 @@ router.post('/login', async (req, res, next) => {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
-    const defaultSuperAdminEmail = (process.env.SUPER_ADMIN_EMAIL || 'superadmin@posplatform.com').toLowerCase().trim();
-    const defaultSuperAdminPassword = process.env.SUPER_ADMIN_INITIAL_PASSWORD || 'PlatformMaster@2026';
-
     let userRecord = null;
     let tenantId = null;
     let databaseName = 'platform_master';
     let isSuperAdmin = false;
 
-    // 1. Check if Super Admin login
-    if (normalizedEmail === defaultSuperAdminEmail) {
+    // 1. Platform Super Admin: recognised ONLY by the stored platform account's role. No e-mail or password is read from
+    // the environment and no account is ever synthesized here: if no such account exists, login simply fails.
+    const platformAccount =
+      mongoose.connection.readyState === 1
+        ? await MasterUser.findOne({ email: normalizedEmail }).lean()
+        : memoryUsers.find((u) => u.email === normalizedEmail) || null;
+    if (platformAccount && platformAccount.role === 'superadmin') {
       isSuperAdmin = true;
-      if (mongoose.connection.readyState === 1) {
-        userRecord = await MasterUser.findOne({ email: normalizedEmail }).lean();
-      }
-      if (!userRecord) {
-        userRecord = memoryUsers.find((u) => u.email === normalizedEmail);
-      }
-      if (!userRecord) {
-        const hash = await bcrypt.hash(defaultSuperAdminPassword, 10);
-        userRecord = {
-          _id: 'usr_super_1',
-          name: 'Platform Super Admin',
-          email: defaultSuperAdminEmail,
-          role: 'superadmin',
-          tenantId: null,
-          databaseName: 'platform_master',
-          password: hash,
-          status: 'active',
-          permissions: Object.values(PERMISSIONS),
-        };
-      }
-    } else {
+      userRecord = platformAccount;
+    }
+
+    if (!isSuperAdmin) {
       // 2. Tenant Shop User: look up which tenant this user belongs to
       let shop = null;
       let platformUser = null;
@@ -303,10 +276,6 @@ router.post('/login', async (req, res, next) => {
       } catch (e) {
         isMatch = false;
       }
-    }
-
-    if (!isMatch && isSuperAdmin && !userRecord.passwordUpdatedAt && password === defaultSuperAdminPassword) {
-      isMatch = true;
     }
 
     if (!isMatch) {
@@ -994,7 +963,6 @@ router.post('/reset-password', async (req, res, next) => {
     }
 
     const normalizedEmail = String(email).toLowerCase().trim();
-    const defaultSuperAdminEmail = (process.env.SUPER_ADMIN_EMAIL || 'superadmin@posplatform.com').toLowerCase().trim();
     const DUPLICATE_RESET_GUARD_MS = 15 * 1000;
 
     let userRecord = null;
@@ -1002,8 +970,9 @@ router.post('/reset-password', async (req, res, next) => {
     let resolvedShopName = 'NexPOS';
 
     if (mongoose.connection.readyState === 1) {
-      if (normalizedEmail === defaultSuperAdminEmail) {
-        userRecord = await MasterUser.findOne({ email: normalizedEmail }).lean();
+      const platformCandidate = await MasterUser.findOne({ email: normalizedEmail }).lean();
+      if (platformCandidate && platformCandidate.role === 'superadmin') {
+        userRecord = platformCandidate;
         resolvedShopName = 'Platform Central';
       } else {
         let masterUser = await MasterUser.findOne({ email: normalizedEmail }).lean();

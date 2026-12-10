@@ -34,6 +34,10 @@ export async function prepareIsolatedRun() {
 
   const { runMultiTenantMigration } = await import('../../src/scripts/migrateMultiTenant.js');
   await runMultiTenantMigration();
+
+  // No Super Admin exists unless provisioned explicitly: do it the way an operator does, with synthetic credentials.
+  const { provisionSuperAdmin } = await import('../../src/scripts/provisionSuperAdmin.js');
+  await provisionSuperAdmin({ email: process.env.POS_TEST_SUPER_ADMIN_EMAIL, password: process.env.POS_TEST_SUPER_ADMIN_PASSWORD });
 }
 
 const jsonPost = (baseUrl, token) => async (route, body) => {

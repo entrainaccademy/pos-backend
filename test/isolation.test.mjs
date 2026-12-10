@@ -163,7 +163,7 @@ async function run() {
 
     // 8. Tenant isolation
     console.log('\n[8] Tenant isolation (two shops, spoofed tenant selectors)...');
-    const superToken = await login(process.env.SUPER_ADMIN_EMAIL, process.env.SUPER_ADMIN_INITIAL_PASSWORD);
+    const superToken = await login(process.env.POS_TEST_SUPER_ADMIN_EMAIL, process.env.POS_TEST_SUPER_ADMIN_PASSWORD);
     const shopB = { shopId: `shop_iso_b_${Date.now()}`, adminEmail: `iso_b_${Date.now()}@example.test`, adminPassword: 'IsoB#Pass2026' };
     const createB = await api('POST', '/superadmin/shops', {
       token: superToken,

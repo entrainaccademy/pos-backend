@@ -14,7 +14,7 @@ import productRoutes from './routes/productRoutes.js';
 import recipeRoutes from './routes/recipeRoutes.js';
 import masterDataRoutes from './routes/masterDataRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
-import authRoutes, { initAdminAccount } from './routes/authRoutes.js';
+import authRoutes, { initPlatformRegistry } from './routes/authRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import managerRoutes from './routes/managerRoutes.js';
 import settingRoutes from './routes/settingRoutes.js';
@@ -146,7 +146,7 @@ if (isDirectExecution) {
 
     const dbConnected = await connectDB();
     if (dbConnected) {
-      await initAdminAccount();
+      await initPlatformRegistry();
       console.log('[MULTI-TENANT] Platform Master initialized successfully.');
     }
 

@@ -123,7 +123,7 @@ async function run() {
   const pw = { b: 'ShopB#Tc7001', d: 'ShopD#Tc7002', c: 'ShopC#Tc7003', staff: 'Staff#Tc7004' };
   try {
     // ---------- fixtures: shop A (default), shop B, shop C (to be deactivated); two tenants with distinct records
-    const superToken = await login(process.env.SUPER_ADMIN_EMAIL, process.env.SUPER_ADMIN_INITIAL_PASSWORD);
+    const superToken = await login(process.env.POS_TEST_SUPER_ADMIN_EMAIL, process.env.POS_TEST_SUPER_ADMIN_PASSWORD);
     const tokenA = await login(process.env.ADMIN_EMAIL, process.env.ADMIN_INITIAL_PASSWORD);
     const mkShop = async (shopId, adminEmail, adminPassword, name) =>
       (await api('POST', '/superadmin/shops', { token: superToken, body: { shopId, name, branch: 'X', phone: '+91 90000 00099', email: adminEmail, plan: 'Enterprise', adminName: `${name} Admin`, adminEmail, adminPassword } })).status;

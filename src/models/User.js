@@ -206,29 +206,9 @@ userSchema.statics.hashPassword = async function (plainPassword) {
 
 userSchema.index({ tenantId: 1, role: 1, status: 1 });
 
-// In-memory users store: ONLY Platform Super Admin, NO demo tenant accounts
-export const memoryUsers = [
-  {
-    _id: 'usr_super_1',
-    name: 'Platform Super Admin',
-    email: process.env.SUPER_ADMIN_EMAIL || 'superadmin@posplatform.com',
-    password: bcrypt.hashSync(process.env.SUPER_ADMIN_INITIAL_PASSWORD || 'PlatformMaster@2026', 10),
-    role: 'superadmin',
-    tenantId: null, // Global platform scope
-    databaseName: 'platform_master',
-    phone: '+91 99999 00000',
-    jobRole: 'Platform Owner',
-    branch: 'Platform Head Office',
-    status: 'active',
-    salary: 0,
-    permissions: {},
-    createdAt: new Date('2026-01-01T00:00:00.000Z'),
-    lastLogin: new Date(),
-    avatar: '',
-    activeSessions: [],
-    loginHistory: [],
-  },
-];
+// In-memory users store (database-less development mode). It starts EMPTY: no account, default or otherwise, is
+// created from code or environment defaults. Accounts exist only if created through an authorized flow.
+export const memoryUsers = [];
 
 export { userSchema };
 export const MasterUser = getMasterModel('User', userSchema);

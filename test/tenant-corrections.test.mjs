@@ -108,7 +108,7 @@ async function run() {
   const pw = { b: 'ShopB#Tcr7001', c: 'ShopC#Tcr7002', staff: 'Staff#Tcr7003' };
   try {
     // ---------- fixtures
-    const superToken = await login(process.env.SUPER_ADMIN_EMAIL, process.env.SUPER_ADMIN_INITIAL_PASSWORD);
+    const superToken = await login(process.env.POS_TEST_SUPER_ADMIN_EMAIL, process.env.POS_TEST_SUPER_ADMIN_PASSWORD);
     const tokenA = await login(process.env.ADMIN_EMAIL, process.env.ADMIN_INITIAL_PASSWORD);
     const mkShop = async (shopId, adminEmail, adminPassword, name) =>
       (await api('POST', '/superadmin/shops', { token: superToken, body: { shopId, name, branch: 'X', phone: '+91 90000 00088', email: adminEmail, plan: 'Enterprise', adminName: `${name} Admin`, adminEmail, adminPassword } })).status;

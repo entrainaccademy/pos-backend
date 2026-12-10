@@ -227,7 +227,7 @@ async function run() {
     assert(JSON.stringify(jwtImports) === JSON.stringify(['src/config/jwtConfig.js']), `jwt.sign/verify exist only in the central module (${jwtImports.join(', ')})`);
 
     // ---------- fixtures
-    const superToken = await login(process.env.SUPER_ADMIN_EMAIL, process.env.SUPER_ADMIN_INITIAL_PASSWORD);
+    const superToken = await login(process.env.POS_TEST_SUPER_ADMIN_EMAIL, process.env.POS_TEST_SUPER_ADMIN_PASSWORD);
     const tokenA = await login(process.env.ADMIN_EMAIL, process.env.ADMIN_INITIAL_PASSWORD);
     const B = 'shop_ss_b';
     assert((await api('POST', '/superadmin/shops', { token: superToken, body: { shopId: B, name: 'SS Shop B', branch: 'X', phone: '+91 90000 00055', email: 'ss_b@example.test', plan: 'Enterprise', adminName: 'SS B Admin', adminEmail: 'ss_b@example.test', adminPassword: pw.b } })).status === 201, 'Fixture: shop B provisioned');

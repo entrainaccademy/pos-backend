@@ -93,7 +93,7 @@ async function run() {
     console.log('\n[2] Email-delivery failure paths persist valid logs...');
     setCustomEmailTransport(FAILING_TRANSPORT);
     const adminToken = await login(process.env.ADMIN_EMAIL, process.env.ADMIN_INITIAL_PASSWORD);
-    const superToken = await login(process.env.SUPER_ADMIN_EMAIL, process.env.SUPER_ADMIN_INITIAL_PASSWORD);
+    const superToken = await login(process.env.POS_TEST_SUPER_ADMIN_EMAIL, process.env.POS_TEST_SUPER_ADMIN_PASSWORD);
     assert(!!adminToken && !!superToken, 'Shop admin and super admin authenticate');
 
     const welcomeEmail = `welcome_fail_${Date.now()}@example.test`;
@@ -165,7 +165,7 @@ async function run() {
     const everything = [...(await logs(tenantDb(DEFAULT_TENANT))), ...(await logs(tenantDb(shopB.shopId))), ...(await logs(platformDb()))];
     const dump = JSON.stringify(everything);
     assert(everything.length >= 10, `Inspected ${everything.length} activity log records across both shops and the platform`);
-    for (const [name, value] of Object.entries({ ...secrets, adminPassword: process.env.ADMIN_INITIAL_PASSWORD, superAdminPassword: process.env.SUPER_ADMIN_INITIAL_PASSWORD, wrongLoginPassword: 'Definitely-Wrong-Pass-1' })) {
+    for (const [name, value] of Object.entries({ ...secrets, adminPassword: process.env.ADMIN_INITIAL_PASSWORD, superAdminPassword: process.env.POS_TEST_SUPER_ADMIN_PASSWORD, wrongLoginPassword: 'Definitely-Wrong-Pass-1' })) {
       assert(!dump.includes(value), `Log records never contain the ${name}`);
     }
     assert(!/eyJ[A-Za-z0-9_-]{10,}\./.test(dump), 'Log records contain no JWT-shaped token');

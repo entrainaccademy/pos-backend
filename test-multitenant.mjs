@@ -1,5 +1,6 @@
 // Must stay the first import: it validates the sandbox and blocks live databases/network before the app loads.
 import isolation, { prepareIsolatedRun } from './test/support/harness.mjs';
+import crypto from 'node:crypto';
 import app from './src/server.js';
 
 const TEST_PORT = 5006;
@@ -34,8 +35,8 @@ async function runMultiTenantVerification() {
 
     // 2. Super Admin Login
     console.log('\n[2] Checking Super Admin Login with Platform Credentials...');
-    const superEmail = process.env.SUPER_ADMIN_EMAIL || 'superadmin@posplatform.com';
-    const superPass = process.env.SUPER_ADMIN_INITIAL_PASSWORD || 'PlatformMaster@2026';
+    const superEmail = process.env.POS_TEST_SUPER_ADMIN_EMAIL;
+    const superPass = process.env.POS_TEST_SUPER_ADMIN_PASSWORD;
 
     const badSuperLogin = await fetch(`${BASE_URL}/auth/login`, {
       method: 'POST',
@@ -80,7 +81,7 @@ async function runMultiTenantVerification() {
     console.log('\n[5] Checking POST /api/superadmin/shops (Tenant Provisioning)...');
     const newShopId = `shop_test_${Date.now()}`;
     const newAdminEmail = `admin_${Date.now()}@testbranch.com`;
-    const newAdminPass = 'BranchAdmin@2026';
+    const newAdminPass = `Nw!${crypto.randomBytes(9).toString('hex')}`;
 
     const createShopRes = await fetch(`${BASE_URL}/superadmin/shops`, {
       method: 'POST',
@@ -125,7 +126,7 @@ async function runMultiTenantVerification() {
     // 8. Existing Shop Admin (labanadmin@gmail.com) login check
     console.log('\n[8] Checking Existing Shop Admin Login (labanadmin@gmail.com)...');
     const existingAdminEmail = process.env.ADMIN_EMAIL || 'labanadmin@gmail.com';
-    const existingAdminPass = process.env.ADMIN_INITIAL_PASSWORD || 'LabanAdmin@2026';
+    const existingAdminPass = process.env.ADMIN_INITIAL_PASSWORD;
 
     const existingLoginRes = await fetch(`${BASE_URL}/auth/login`, {
       method: 'POST',

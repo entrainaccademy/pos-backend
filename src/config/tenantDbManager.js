@@ -277,10 +277,12 @@ export async function provisionTenantDatabase(shopId, shopData, adminData) {
     { upsert: true }
   );
 
-  // 4. Create Initial Shop Admin User in the tenant database
-  const hashedPassword = adminData.password && adminData.password.startsWith('$2')
-    ? adminData.password
-    : await bcrypt.hash(adminData.password || 'Admin@1234', 10);
+  // 4. Create Initial Shop Admin User in the tenant database.
+  // The caller must supply the credential (a bcrypt hash, or a plaintext password to hash). There is no default password.
+  if (typeof adminData.password !== 'string' || adminData.password.length === 0) {
+    throw new Error('Shop administrator credentials are required to provision a shop; no default password exists.');
+  }
+  const hashedPassword = adminData.password.startsWith('$2') ? adminData.password : await bcrypt.hash(adminData.password, 10);
 
   const adminUserDoc = {
     name: (adminData.name || 'Shop Administrator').trim(),

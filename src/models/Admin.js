@@ -9,7 +9,6 @@ const adminSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
-      default: 'admin@nexpos.com',
     },
     password: {
       type: String,

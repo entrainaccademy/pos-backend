@@ -53,6 +53,11 @@ async function runMultiTenantMigrationInScope() {
     return { success: true, mode: 'memory' };
   }
 
+  // The shop administrator's e-mail must be supplied explicitly (ADMIN_EMAIL): the migration never guesses an identity.
+  if (!String(process.env.ADMIN_EMAIL || '').trim()) {
+    throw new Error('[MIGRATION] ADMIN_EMAIL must be set explicitly; the migration does not assume an administrator identity.');
+  }
+
   // 1. Create backup directory
   const backupDir = getBackupDir();
   if (!fs.existsSync(backupDir)) {
@@ -116,7 +121,7 @@ async function runMultiTenantMigrationInScope() {
       email: 'orders@nexpos.com',
       gstin: '29ABCDE1234F1Z5',
       status: 'active',
-      shopAdminEmail: (process.env.ADMIN_EMAIL || 'admin@nexpos.com').toLowerCase().trim(),
+      shopAdminEmail: (process.env.ADMIN_EMAIL || '').toLowerCase().trim(),
       plan: 'Enterprise',
     });
     console.log(`[MIGRATION] ✓ Created default store record for [${DEFAULT_TENANT_ID}]: ${defaultShop.name}`);
@@ -125,8 +130,8 @@ async function runMultiTenantMigrationInScope() {
   }
 
   // 5. Migrate Existing Admin (Preserve credentials & map to shopadmin for shop_laban_01)
-  const adminEmail = (process.env.ADMIN_EMAIL || 'labanadmin@gmail.com').toLowerCase().trim();
-  const initialAdminPass = process.env.ADMIN_INITIAL_PASSWORD || 'LabanAdmin@2026';
+  const adminEmail = (process.env.ADMIN_EMAIL || '').toLowerCase().trim();
+  const initialAdminPass = process.env.ADMIN_INITIAL_PASSWORD || '';
 
   let existingUserAdmin = await User.findOne({ email: adminEmail });
   const existingLegacyAdmin = await Admin.findOne({ email: adminEmail });
@@ -152,6 +157,8 @@ async function runMultiTenantMigrationInScope() {
     }
     await existingUserAdmin.save();
     console.log(`[MIGRATION] ✓ Updated existing User admin account with tenantId [${DEFAULT_TENANT_ID}]`);
+  } else if (!initialAdminPass) {
+    console.warn('[MIGRATION] No existing shop administrator account and no ADMIN_INITIAL_PASSWORD supplied: no account was created (there is no default password).');
   } else {
     const hashed = await bcrypt.hash(initialAdminPass, 10);
     existingUserAdmin = await User.create({
@@ -175,28 +182,15 @@ async function runMultiTenantMigrationInScope() {
     await defaultShop.save();
   }
 
-  // 6. Provision Platform Super Admin from .env (Idempotent)
-  const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || 'superadmin@posplatform.com').toLowerCase().trim();
-  const superAdminPass = process.env.SUPER_ADMIN_INITIAL_PASSWORD || 'PlatformMaster@2026';
-
-  let superAdminUser = await User.findOne({ role: 'superadmin' });
-  if (!superAdminUser) {
-    const hashedSuperAdmin = await bcrypt.hash(superAdminPass, 10);
-    superAdminUser = await User.create({
-      name: 'Platform Super Admin',
-      email: superAdminEmail,
-      password: hashedSuperAdmin,
-      role: 'superadmin',
-      tenantId: null,
-      shopName: 'Platform Central',
-      branch: 'Global Operations',
-      status: 'active',
-      permissions: Object.values(PERMISSIONS),
-    });
-    console.log(`[MIGRATION] ✓ Provisioned Super Admin account for [${superAdminEmail}]`);
-  } else {
-    console.log(`[MIGRATION] ✓ Super Admin account already exists: [${superAdminUser.email}]`);
-  }
+  // 6. Super Admin: NOT provisioned here. A platform Super Admin is created only by the explicit one-time command
+  //    "npm run provision:superadmin" (see src/scripts/provisionSuperAdmin.js); this migration never creates or
+  //    changes a privileged account.
+  const existingSuperAdmin = await User.findOne({ role: 'superadmin' }).select('_id').lean();
+  console.log(
+    existingSuperAdmin
+      ? '[MIGRATION] ✓ Super Admin account already exists (left untouched)'
+      : '[MIGRATION] No Super Admin account exists; provision one with: npm run provision:superadmin'
+  );
 
   // 7. Idempotently Tag Untagged Records with Default Tenant
   const tenantMissingQuery = {

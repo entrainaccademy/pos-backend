@@ -124,7 +124,7 @@ async function run() {
 
     // 5. Tenant isolation
     console.log('\n[5] Storekeeper logs and access stay inside their tenant...');
-    const superToken = await login(process.env.SUPER_ADMIN_EMAIL, process.env.SUPER_ADMIN_INITIAL_PASSWORD);
+    const superToken = await login(process.env.POS_TEST_SUPER_ADMIN_EMAIL, process.env.POS_TEST_SUPER_ADMIN_PASSWORD);
     const shopB = { shopId: `shop_keep_b_${Date.now()}`, adminEmail: `keep_b_${Date.now()}@example.test` };
     assert(
       (await api('POST', '/superadmin/shops', { token: superToken, body: { shopId: shopB.shopId, name: 'Storekeeper Shop B', branch: 'B', phone: '+91 90000 00002', email: shopB.adminEmail, plan: 'Enterprise', adminName: 'Shop B Admin', adminEmail: shopB.adminEmail, adminPassword: pw.shopB } })).status === 201,
@@ -154,7 +154,7 @@ async function run() {
     const everything = [...aLogs, ...(await logs(tenantDb(shopB.shopId))), ...(await logs(platformDb()))];
     const dump = JSON.stringify(everything);
     assert(everything.length >= 10, `Inspected ${everything.length} activity log records`);
-    for (const [name, value] of Object.entries({ ...pw, adminPassword: process.env.ADMIN_INITIAL_PASSWORD, superAdminPassword: process.env.SUPER_ADMIN_INITIAL_PASSWORD })) {
+    for (const [name, value] of Object.entries({ ...pw, adminPassword: process.env.ADMIN_INITIAL_PASSWORD, superAdminPassword: process.env.POS_TEST_SUPER_ADMIN_PASSWORD })) {
       assert(!dump.includes(value), `Log records never contain the ${name} password`);
     }
     assert(!/eyJ[A-Za-z0-9_-]{10,}\./.test(dump), 'Log records contain no JWT-shaped token');

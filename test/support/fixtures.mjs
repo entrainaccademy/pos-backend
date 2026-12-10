@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 /**
  * Legacy shop fixtures expected by the E2E suite (menu items, prices, tables and the legacy staff logins).
  * The names and prices are preserved exactly from the original shop data the E2E script was written against.
@@ -26,9 +28,13 @@ export const LEGACY_MENU = [
 
 export const LEGACY_TABLES = ['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6'];
 
+// Synthetic per-process passwords: tests never use a password that ever existed in a real or default account.
+const randomFixturePassword = () => `Fx!${crypto.randomBytes(9).toString('hex')}`;
+export const LEGACY_PASSWORDS = { manager: randomFixturePassword(), cashier: randomFixturePassword() };
+
 export const LEGACY_STAFF = [
-  { name: 'Legacy Manager', email: 'manager@nexpos.com', password: 'Manager@2026', role: 'manager' },
-  { name: 'Legacy Cashier', email: 'cashier@nexpos.com', password: 'Cashier@2026', role: 'cashier' },
+  { name: 'Legacy Manager', email: 'manager@nexpos.com', password: LEGACY_PASSWORDS.manager, role: 'manager' },
+  { name: 'Legacy Cashier', email: 'cashier@nexpos.com', password: LEGACY_PASSWORDS.cashier, role: 'cashier' },
 ];
 
 export const LEGACY_STOCK_PER_ITEM = 50;

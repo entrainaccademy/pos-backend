@@ -1,6 +1,7 @@
 // Must stay the first import: it validates the sandbox and blocks live databases/network before the app loads.
 import isolation, { prepareIsolatedRun, seedLegacyFixtures } from './test/support/harness.mjs';
 import fs from 'node:fs';
+import { LEGACY_PASSWORDS } from './test/support/fixtures.mjs';
 import path from 'node:path';
 import app from './src/server.js';
 
@@ -39,7 +40,7 @@ async function runTests() {
     // 2. Admin Authentication
     console.log('\n[2] Checking Admin Login & Route Protection...');
     const adminEmail = process.env.ADMIN_EMAIL || 'labanadmin@gmail.com';
-    const adminPassword = process.env.ADMIN_INITIAL_PASSWORD || 'LabanAdmin@2026';
+    const adminPassword = process.env.ADMIN_INITIAL_PASSWORD;
 
     // Test bad login
     const badLoginRes = await fetch(`${BASE_URL}/auth/login`, {
@@ -64,7 +65,7 @@ async function runTests() {
     const cashierSessionRes = await fetch(`${BASE_URL}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'cashier@nexpos.com', password: 'Cashier@2026' }),
+      body: JSON.stringify({ email: 'cashier@nexpos.com', password: LEGACY_PASSWORDS.cashier }),
     });
     assert(cashierSessionRes.status === 200, 'Legacy cashier fixture can log in (needed for Phase 4 order routes)');
     const cashierAuth = { Authorization: `Bearer ${(await cashierSessionRes.json()).token}` };
@@ -430,7 +431,7 @@ async function runTests() {
     const mgrLoginRes = await fetch(`${BASE_URL}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'manager@nexpos.com', password: 'Manager@2026' }),
+      body: JSON.stringify({ email: 'manager@nexpos.com', password: LEGACY_PASSWORDS.manager }),
     });
     assert(mgrLoginRes.status === 200, 'Manager logged in successfully (manager@nexpos.com)');
     const mgrData = await mgrLoginRes.json();
@@ -515,7 +516,7 @@ async function runTests() {
     const cashierLoginRes = await fetch(`${BASE_URL}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'cashier@nexpos.com', password: 'Cashier@2026' }),
+      body: JSON.stringify({ email: 'cashier@nexpos.com', password: LEGACY_PASSWORDS.cashier }),
     });
     assert(cashierLoginRes.status === 200, 'Cashier logged in successfully (cashier@nexpos.com)');
     const cashierData = await cashierLoginRes.json();

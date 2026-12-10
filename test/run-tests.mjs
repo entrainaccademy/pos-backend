@@ -20,8 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010, tenant context 5011, corrections 5012, session security 5013)
-const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012, 5013];
+// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010, tenant context 5011, corrections 5012, session security 5013, credential security 5014)
+const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012, 5013, 5014];
 
 // Never download a MongoDB binary during a test run; it must be installed beforehand (see test/README.md).
 process.env.MONGOMS_RUNTIME_DOWNLOAD = 'false';
@@ -36,6 +36,7 @@ const SUITES = [
   { name: 'Trusted tenant context & DB protection', file: 'test/tenant-context.test.mjs' },
   { name: 'Tenant security corrections', file: 'test/tenant-corrections.test.mjs' },
   { name: 'JWT, session & realtime security', file: 'test/session-security.test.mjs' },
+  { name: 'Credential removal & provisioning', file: 'test/credential-security.test.mjs' },
 ];
 
 const hashTree = (dirName) => {
@@ -91,8 +92,8 @@ const runSuite = async (suite) => {
     JWT_SECRET: randomHex(32),
     ADMIN_EMAIL: 'e2e.admin@example.test',
     ADMIN_INITIAL_PASSWORD: `Adm!${randomHex(8)}`,
-    SUPER_ADMIN_EMAIL: 'e2e.superadmin@example.test',
-    SUPER_ADMIN_INITIAL_PASSWORD: `Sup!${randomHex(8)}`,
+    POS_TEST_SUPER_ADMIN_EMAIL: 'e2e.superadmin@example.test',
+    POS_TEST_SUPER_ADMIN_PASSWORD: `Sup!${randomHex(8)}`,
     MANAGER_PIN: pins,
     RESEND_API_KEY: '',
     EMAIL_FROM: '',
