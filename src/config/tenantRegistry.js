@@ -182,12 +182,14 @@ export async function readShopRecordFresh(rawId) {
 }
 
 /** One batched, uncached read for several shops (used by the realtime authorization sweep). Map: canonical id -> record. */
-export async function readShopRecordsFresh(rawIds) {
+export async function readShopRecordsFresh(rawIds, { maxTimeMS } = {}) {
   const ids = [...new Set(rawIds.map((r) => normalizeTenantId(String(r || ''))).filter(Boolean))];
   const found = new Map();
   if (ids.length === 0) return found;
   if (mongoose.connection.readyState !== 1) throw databaseUnavailableError();
-  const rows = await platformShops().find({ shopId: { $in: ids } }, { projection: { shopId: 1, name: 1, status: 1 } }).toArray();
+  const rows = await platformShops()
+    .find({ shopId: { $in: ids } }, { projection: { shopId: 1, name: 1, status: 1 }, ...(maxTimeMS ? { maxTimeMS } : {}) })
+    .toArray();
   for (const row of rows) found.set(String(row.shopId).toLowerCase(), row);
   return found;
 }

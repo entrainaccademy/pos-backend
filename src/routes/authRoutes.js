@@ -1,5 +1,7 @@
 import express from 'express';
-import jwt from 'jsonwebtoken';
+import crypto from 'node:crypto';
+import { signAuthToken } from '../config/jwtConfig.js';
+import { revokeUserSessions } from '../services/sessionService.js';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import User, { MasterUser, memoryUsers } from '../models/User.js';
@@ -43,7 +45,7 @@ export function parseClientSession(req) {
   const ip = rawIp.toString().split(',')[0].trim().replace('::ffff:', '');
   const cleanIp = ip === '::1' ? '127.0.0.1' : ip;
 
-  const sessionId = 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 8);
+  const sessionId = 'sess_' + crypto.randomBytes(18).toString('base64url');
 
   return {
     sessionId,
@@ -402,11 +404,29 @@ router.post('/login', async (req, res, next) => {
         }
       }
     } catch (sessErr) {
-      console.warn('[AUTH] Session persist note:', sessErr.message);
+      console.error('[AUTH] Session could not be stored:', sessErr.message);
+      return res.status(500).json({ success: false, error: 'Could not establish a session. Please try again.' });
+    }
+
+    // The session must exist server-side before a token for it is issued (read back once, at login only)
+    if (mongoose.connection.readyState === 1) {
+      let stored = false;
+      try {
+        const sessionQuery = { email: normalizedEmail, 'activeSessions.sessionId': session.sessionId };
+        if (!isSuperAdmin && tenantId) {
+          stored = Boolean(await getTenantDb(tenantId).collection('users').findOne(sessionQuery, { projection: { _id: 1 } }));
+        }
+        if (!stored) stored = Boolean(await MasterUser.exists(sessionQuery));
+      } catch {
+        stored = false;
+      }
+      if (!stored) {
+        console.error('[AUTH] Session was not found after storing; refusing to issue a token.');
+        return res.status(500).json({ success: false, error: 'Could not establish a session. Please try again.' });
+      }
     }
 
     // Generate JWT with resolved permissions
-    const jwtSecret = process.env.JWT_SECRET || 'laban_pos_fallback_jwt_secret';
     const role = userRecord.role || 'cashier';
     const resolvedPermissions = resolveUserPermissions(userRecord);
 
@@ -525,7 +545,13 @@ async function recordCashierCheckIn({ userRecord, tokenPayload, tenantId, sessio
   return memRec;
 }
 
-    const token = jwt.sign(tokenPayload, jwtSecret, { expiresIn: '7d' });
+    let token;
+    try {
+      token = signAuthToken(tokenPayload); // HS256, 12h, issuer + audience; throws if JWT_SECRET is missing/weak
+    } catch (signErr) {
+      console.error('[AUTH] Token could not be issued:', signErr.message);
+      return res.status(503).json({ success: false, code: 'AUTH_CONFIGURATION_ERROR', error: 'Authentication is temporarily unavailable.' });
+    }
 
     // Automatically mark CHECK IN when a cashier logs into the POS (preventing duplicates on active shift)
     let attendanceRecord = null;
@@ -638,6 +664,8 @@ router.post('/change-password', authenticateUser, async (req, res, next) => {
       account.password = newHash;
       account.passwordUpdatedAt = now;
     }
+    // A password change ends every session of the account (fresh sign-in required) and drops its realtime connections
+    await revokeUserSessions({ userId: req.user.id, email: userEmail, tenantId });
 
     res.status(200).json({
       success: true,
@@ -679,6 +707,10 @@ router.post('/logout', authenticateUser, async (req, res, next) => {
     const cleanStaffId = userIdStr ? `EMP-${userIdStr.slice(-6).toUpperCase()}` : '';
     const sessionId = authUser?.sessionId || '';
     const now = new Date();
+
+    // Normal logout revokes ONLY the current session (other devices keep their own sessions) and drops its sockets.
+    // Done first and failing closed: a logout that could not be recorded must not be reported as successful.
+    await revokeUserSessions({ userId: authUser?.id, email: authUser?.email, tenantId, sessionId });
 
     let checkedOutRecord = null;
 
@@ -1333,6 +1365,8 @@ router.post('/reset-password/confirm', async (req, res, next) => {
           }
         );
       }
+      // A completed reset ends every existing session of the account and drops its realtime connections
+      await revokeUserSessions({ userId: consumedUser._id, email: consumedUser.email, tenantId: consumedUser.tenantId || null });
 
       await logActivity(
         req,

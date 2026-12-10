@@ -1,4 +1,4 @@
-import jwt from 'jsonwebtoken';
+import { verifyAuthToken, SESSION_MAX_AGE_MS } from '../config/jwtConfig.js';
 import mongoose from 'mongoose';
 import User, { MasterUser, memoryUsers } from '../models/User.js';
 import Shop, { memoryShops } from '../models/Shop.js';
@@ -30,6 +30,7 @@ const AUTH_USER_PROJECTION = {
   permissions: 1,
   passwordUpdatedAt: 1,
   'activeSessions.sessionId': 1,
+  'activeSessions.loginDate': 1,
 };
 
 function shouldIncludeAvatar(req) {
@@ -62,9 +63,9 @@ export const decodeAuthToken = (req) => {
     return cacheResult(null);
   }
 
-  const secret = process.env.JWT_SECRET || 'laban_pos_fallback_jwt_secret';
   try {
-    const verified = jwt.verify(token, secret);
+    // HS256 only, mandatory exp (max 12h), issuer, audience and a validated claim set (see config/jwtConfig.js)
+    const verified = verifyAuthToken(token);
     if (isLegacyCounterIdentity(verified)) {
       // Tokens issued by the removed manager-PIN / demo flow can never authenticate again
       if (req && typeof req === 'object') {
@@ -76,6 +77,7 @@ export const decodeAuthToken = (req) => {
   } catch (err) {
     if (req && typeof req === 'object') {
       req._jwtErrorName = err?.name || 'JsonWebTokenError';
+      if (err?.name === 'JwtConfigError') console.error('[AUTH] JWT configuration is invalid:', err.message);
     }
     return cacheResult(null);
   }
@@ -137,7 +139,11 @@ export async function getLiveUser(decoded, options = {}) {
     const activeSessionIds = Array.isArray(dbUser.activeSessions)
       ? dbUser.activeSessions.map((s) => s?.sessionId).filter(Boolean)
       : null;
+    const activeSessions = Array.isArray(dbUser.activeSessions)
+      ? dbUser.activeSessions.filter((s) => s?.sessionId).map((s) => ({ sessionId: s.sessionId, loginDate: s.loginDate || null }))
+      : null;
     return {
+      activeSessions,
       id: dbUser._id,
       email: dbUser.email,
       role: dbUser.role || decoded.role,
@@ -166,7 +172,11 @@ export async function getLiveUser(decoded, options = {}) {
       const activeSessionIds = Array.isArray(memUser.activeSessions)
         ? memUser.activeSessions.map((s) => s?.sessionId).filter(Boolean)
         : null;
+      const activeSessions = Array.isArray(memUser.activeSessions)
+        ? memUser.activeSessions.filter((s) => s?.sessionId).map((s) => ({ sessionId: s.sessionId, loginDate: s.loginDate || null }))
+        : null;
       return {
+        activeSessions,
         id: memUser._id,
         email: memUser.email,
         role: memUser.role || decoded.role,
@@ -210,6 +220,46 @@ export async function getLiveUser(decoded, options = {}) {
   };
 }
 
+/**
+ * Server-side session and identity evaluation shared by every HTTP request and the Socket.IO handshake/sweep.
+ * Returns null when the token is acceptable, otherwise { status, error } describing the refusal.
+ *
+ * strict (database connected): the token must belong to this exact account and tenant, its session must exist in the
+ * account's own session list (so a session of another user or tenant can never authorize), the session must not be older
+ * than the maximum token lifetime, and no password change may have happened after the token was issued.
+ * Authorization itself (role, permissions, status) always comes from the live user record, never from the claims.
+ */
+export function evaluateSession(decoded, liveUser, { strict = true } = {}) {
+  const fail = (error, status = 401) => ({ status, error });
+  if (strict) {
+    if (String(liveUser.id ?? liveUser._id ?? '') !== String(decoded.id)) return fail('Session does not belong to this account. Please log in again.');
+    if (liveUser.role === 'superadmin') {
+      if (decoded.tenantId) return fail('Session is not valid for this account. Please log in again.');
+    } else if (normalizeTenantId(decoded.tenantId) !== normalizeTenantId(liveUser.tenantId)) {
+      return fail('Session does not belong to this shop. Please log in again.');
+    }
+    const ids = liveUser.activeSessionIds;
+    if (!Array.isArray(ids) || !ids.includes(decoded.sessionId)) {
+      return fail('Your session has been revoked. Please log in again.');
+    }
+    const session = Array.isArray(liveUser.activeSessions) ? liveUser.activeSessions.find((s) => s.sessionId === decoded.sessionId) : null;
+    const startedMs = session?.loginDate ? new Date(session.loginDate).getTime() : NaN;
+    if (!Number.isFinite(startedMs)) return fail('Session record is invalid. Please log in again.');
+    if (Date.now() - startedMs > SESSION_MAX_AGE_MS + 5000) return fail('Session expired. Please log in again.');
+  }
+
+  // Password-change invalidation (tokens issued before the last password change are dead)
+  if (liveUser.passwordUpdatedAt) {
+    const pwdUpdatedMs = new Date(liveUser.passwordUpdatedAt).getTime();
+    const invalidated =
+      decoded.pwdAt !== undefined
+        ? pwdUpdatedMs > Number(decoded.pwdAt)
+        : Boolean(decoded.iat && Math.floor(pwdUpdatedMs / 1000) > Number(decoded.iat));
+    if (invalidated) return fail('Session invalidated after password change. Please log in again.');
+  }
+  return null;
+}
+
 export async function findShopStatusRecord(shopId) {
   const cleanId = String(shopId || '').trim();
   if (!cleanId) return null;
@@ -231,6 +281,17 @@ export async function resolveRequestAuthContext(req) {
 
   const decoded = decodeAuthToken(req);
   if (!decoded) {
+    if (req?._jwtErrorName === 'JwtConfigError') {
+      const cfgCtx = {
+        verified: false,
+        decoded: null,
+        liveUser: null,
+        shopDoc: null,
+        authError: { status: 503, code: 'AUTH_CONFIGURATION_ERROR', error: 'Authentication is temporarily unavailable.' },
+      };
+      if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = cfgCtx;
+      return cfgCtx;
+    }
     const expired = req?._jwtErrorName === 'TokenExpiredError';
     const ctx = {
       verified: false,
@@ -315,45 +376,18 @@ export async function resolveRequestAuthContext(req) {
     return ctx;
   }
 
-  // Enforce session revocation if token carries sessionId
-  if (decoded.sessionId && Array.isArray(liveUser.activeSessionIds)) {
-    if (!liveUser.activeSessionIds.includes(decoded.sessionId)) {
-      const ctx = {
-        verified: false,
-        decoded,
-        liveUser,
-        shopDoc: initialShopDoc,
-        authError: {
-          status: 401,
-          error: 'Your session has been revoked. Please log in again.',
-        },
-      };
-      if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
-      return ctx;
-    }
-  }
-
-  // Enforce password-change invalidation
-  if (liveUser.passwordUpdatedAt) {
-    const pwdUpdatedMs = new Date(liveUser.passwordUpdatedAt).getTime();
-    const invalidated =
-      decoded.pwdAt !== undefined
-        ? pwdUpdatedMs > Number(decoded.pwdAt)
-        : Boolean(decoded.iat && Math.floor(pwdUpdatedMs / 1000) > Number(decoded.iat));
-    if (invalidated) {
-      const ctx = {
-        verified: false,
-        decoded,
-        liveUser,
-        shopDoc: initialShopDoc,
-        authError: {
-          status: 401,
-          error: 'Session invalidated after password change. Please log in again.',
-        },
-      };
-      if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
-      return ctx;
-    }
+  // Session, ownership, session age and password-change checks (strict whenever the database is connected)
+  const sessionProblem = evaluateSession(decoded, liveUser, { strict: mongoose.connection.readyState === 1 });
+  if (sessionProblem) {
+    const ctx = {
+      verified: false,
+      decoded,
+      liveUser,
+      shopDoc: initialShopDoc,
+      authError: sessionProblem,
+    };
+    if (req && typeof req === 'object') req[AUTH_CONTEXT_SYM] = ctx;
+    return ctx;
   }
 
   // Verify Shop status without duplicate lookup

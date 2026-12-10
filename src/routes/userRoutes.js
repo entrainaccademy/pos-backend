@@ -7,7 +7,8 @@ import Admin from '../models/Admin.js';
 import Shop, { memoryShops } from '../models/Shop.js';
 import ActivityLog, { memoryActivityLogs, logActivity } from '../models/ActivityLog.js';
 import { requirePermission, verifyAdmin, authenticateUser } from '../middleware/authMiddleware.js';
-import { disconnectUserSockets } from '../realtime/socketServer.js';
+import { disconnectUserSockets, disconnectUserSocketsExcept } from '../realtime/socketServer.js';
+import { revokeUserSessions } from '../services/sessionService.js';
 import { PERMISSIONS, ROLE_DEFAULT_PERMISSIONS, resolveUserPermissions } from '../config/permissions.js';
 import { getTenantDb, getTenantDbName } from '../config/tenantDbManager.js';
 import { parseClientSession } from './authRoutes.js';
@@ -382,6 +383,8 @@ router.post('/sessions/logout-other', authenticateUser, async (req, res, next) =
         memUser.activeSessions = memUser.activeSessions.filter((s) => s.sessionId === currentSessionId);
       }
     }
+
+    disconnectUserSocketsExcept(req.user.id, currentSessionId);
 
     await logActivity(req, 'LOGOUT_OTHER_SESSIONS', 'User', `Logged out of all other devices for ${userEmail}`);
 
@@ -1155,9 +1158,8 @@ router.patch('/:id/status', requirePermission(PERMISSIONS.USERS_MANAGE), async (
     }
 
     await persistUserUpdates(targetUser, { status });
-    if (status === 'inactive') {
-      disconnectUserSockets(targetUser._id);
-    }
+    // Deactivation revokes every session and drops realtime connections; reactivation never restores old sessions
+    await revokeUserSessions({ userId: targetUser._id, email: targetUser.email, tenantId: targetUser.tenantId || null });
 
     await logActivity(
       req,
@@ -1219,7 +1221,7 @@ router.post('/:id/reset-password', requirePermission(PERMISSIONS.USERS_MANAGE), 
       password: hashedPassword,
       passwordUpdatedAt: now,
     });
-    disconnectUserSockets(targetUser._id);
+    await revokeUserSessions({ userId: targetUser._id, email: targetUser.email, tenantId: targetUser.tenantId || null });
 
     // Strictly ensure password is NEVER recorded in activity log!
     await logActivity(

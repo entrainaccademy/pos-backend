@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { connectDB } from './config/db.js';
+import { assertJwtConfiguration } from './config/jwtConfig.js';
 import { initSocketServer } from './realtime/socketServer.js';
 import healthRoutes from './routes/healthRoutes.js';
 import productRoutes from './routes/productRoutes.js';
@@ -135,6 +136,14 @@ const isDirectExecution =
 
 if (isDirectExecution) {
   const startServer = async () => {
+    // No fallback secret exists: a missing, weak or example JWT_SECRET must stop the server before it accepts traffic
+    try {
+      assertJwtConfiguration();
+    } catch (err) {
+      console.error(`[STARTUP] ${err.message} Generate one with: node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`);
+      process.exit(1);
+    }
+
     const dbConnected = await connectDB();
     if (dbConnected) {
       await initAdminAccount();

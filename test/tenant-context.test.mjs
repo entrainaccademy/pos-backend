@@ -2,6 +2,7 @@
 import isolation, { prepareIsolatedRun } from './support/harness.mjs';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
+import { signAuthToken } from '../src/config/jwtConfig.js';
 import { httpServer } from '../src/server.js';
 import Product from '../src/models/Product.js';
 import { getIO, getTenantRoomName, emitToTenant } from '../src/realtime/socketServer.js';
@@ -276,12 +277,13 @@ async function run() {
       ['non-existent super admin', { id: '64b7f0c2a1b2c3d4e5f6071b', email: 'ghost4@example.test', role: 'superadmin', tenantId: null }],
     ];
     for (const [label, claims] of forged) {
-      const t = jwt.sign(claims, S, { expiresIn: '1h' });
+      const t = signAuthToken({ sessionId: 'sess_forgedfixture01', ...claims });
       const statuses = [(await api('GET', '/products', { token: t })).status, (await api('GET', '/auth/me', { token: t })).status, (await api('POST', '/products', { token: t, body: item('Forged Item') })).status, (await api('GET', '/superadmin/stats', { token: t })).status];
       assert(statuses.every((s) => s === 401), `Signed token for a ${label} is rejected everywhere (HTTP ${statuses.join(',')})`);
     }
     const { iat: _iat, exp: _exp, ...adminClaims } = adminA;
-    const mixed = jwt.sign({ ...adminClaims, tenantId: B }, S, { expiresIn: '1h' });
+    const { iss: _iss, aud: _aud, ...mixedClaims } = adminClaims;
+    const mixed = signAuthToken({ ...mixedClaims, tenantId: B });
     const mixedNames = await names(mixed, '/products');
     assert(!mixedNames.includes('TC Item B'), 'A real user\'s token carrying another shop\'s tenant claim never reads that shop (identity comes from the user record)');
     // deleted account: token must stop working immediately
@@ -446,7 +448,7 @@ async function run() {
     emitToTenant(B, 'menu:itemUpdated', { probe: 'for-B-only' });
     await sleep(400);
     assert(wsB.events.some((e) => e[1]?.probe === 'for-B-only') && !wsA.events.some((e) => e[1]?.probe === 'for-B-only'), 'An event emitted for shop B reaches shop B\'s socket and not shop A\'s');
-    for (const t of [undefined, 'local_dev_admin_1234', jwt.sign({ id: '64b7f0c2a1b2c3d4e5f60718', email: 'ghost@example.test', role: 'admin', tenantId: B }, S, { expiresIn: '1h' }), jwt.sign({ id: 'manager_counter', email: 'counter@nexpos.pos', role: 'admin', tenantId: B }, S, { expiresIn: '1h' })]) {
+    for (const t of [undefined, 'local_dev_admin_1234', signAuthToken({ id: '64b7f0c2a1b2c3d4e5f60718', email: 'ghost@example.test', role: 'admin', tenantId: B, sessionId: 'sess_forgedfixture02' }), signAuthToken({ id: 'manager_counter', email: 'counter@nexpos.pos', role: 'admin', tenantId: B, sessionId: 'sess_forgedfixture03' })]) {
       const w = await wsConnect(t);
       assert(!w.connected && /Unauthorized/.test(w.error || ''), `WebSocket handshake is refused for ${t === undefined ? 'no token' : t.length < 30 ? 'a demo token' : 'a token without a live user / legacy identity'}`);
       w.close();

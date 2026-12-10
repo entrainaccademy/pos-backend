@@ -8,6 +8,7 @@ import { getTenantDb, getTenantDbName, provisionTenantDatabase } from '../config
 import { authenticateUser } from '../middleware/authMiddleware.js';
 import { requireSuperAdmin } from '../middleware/tenantMiddleware.js';
 import { disconnectTenantSockets } from '../realtime/socketServer.js';
+import { revokeUserSessions } from '../services/sessionService.js';
 import { invalidateTenantRegistry, refreshTenantRegistry } from '../config/tenantRegistry.js';
 import { logActivity } from '../models/ActivityLog.js';
 import { PERMISSIONS } from '../config/permissions.js';
@@ -807,6 +808,7 @@ router.post('/shops/:id/reset-admin-password', async (req, res, next) => {
       if (!shop) return res.status(404).json({ success: false, error: 'Shop not found.' });
 
       const hashedPassword = await bcrypt.hash(newPassword, 10);
+      const passwordChangedAt = new Date();
 
       // Update in tenant database
       try {
@@ -818,6 +820,7 @@ router.post('/shops/:id/reset-admin-password', async (req, res, next) => {
             {
               $set: {
                 password: hashedPassword,
+                passwordUpdatedAt: passwordChangedAt,
                 status: 'active',
                 activationTokenHash: null,
                 activationTokenExpiresAt: null,
@@ -834,12 +837,15 @@ router.post('/shops/:id/reset-admin-password', async (req, res, next) => {
         {
           $set: {
             password: hashedPassword,
+            passwordUpdatedAt: passwordChangedAt,
             status: 'active',
             activationTokenHash: null,
             activationTokenExpiresAt: null,
           },
         }
       );
+      const resetTarget = await MasterUser.findOne({ email: shop.shopAdminEmail }).select('_id').lean();
+      await revokeUserSessions({ userId: resetTarget?._id, email: shop.shopAdminEmail, tenantId: shop.shopId });
 
       await logActivity(
         req,

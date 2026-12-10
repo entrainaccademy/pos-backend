@@ -1,14 +1,14 @@
 // Must stay the first import: it validates the sandbox and blocks live databases/network before the app loads.
 import isolation, { prepareIsolatedRun } from './support/harness.mjs';
 import mongoose from 'mongoose';
-import jwt from 'jsonwebtoken';
+import { signAuthToken } from '../src/config/jwtConfig.js';
 import { httpServer } from '../src/server.js';
 import { getIO, emitToTenant, getRealtimeSweepStats } from '../src/realtime/socketServer.js';
 import { toPublicImage, PUBLIC_IMAGE_MAX_INLINE_CHARS } from '../src/routes/publicRoutes.js';
 
 // Step 8.4.1 security corrections: production outage fail-closed, shift tenant integrity, public contact exclusion,
 // strict shop status, realtime authorization revalidation, bounded public images.
-process.env.POS_REALTIME_SWEEP_MS = '400'; // fast sweep for the tests (production default: 10s)
+process.env.POS_REALTIME_SWEEP_MS = '1000'; // shortest permitted sweep for the tests (production default: 10s)
 
 const PORT = 5012;
 const ORIGIN = `http://localhost:${PORT}`;
@@ -138,7 +138,7 @@ async function run() {
     await client().db(dbOf(B)).collection('users').deleteOne({ email: delUser.email });
     await client().db('platform_master').collection('users').deleteOne({ email: delUser.email });
     assert((await api('GET', '/products', { token: delUser.token })).status === 401, 'Setup: a deleted user is refused while the database is up (401)');
-    const forged = jwt.sign({ id: '64b7f0c2a1b2c3d4e5f60718', email: 'ghost@example.test', role: 'admin', tenantId: B }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    const forged = signAuthToken({ id: '64b7f0c2a1b2c3d4e5f60718', email: 'ghost@example.test', role: 'admin', tenantId: B, sessionId: 'sess_forgedfixture04' });
     const wsBefore = await wsConnect(tokenB);
     assert(wsBefore.connected, 'Setup: a legitimate shop B socket is connected before the outage');
 
@@ -167,7 +167,7 @@ async function run() {
       assert(!w.connected && /Service unavailable|DATABASE_UNAVAILABLE/.test(w.error || ''), `New WebSocket handshake for a ${label} is refused during the outage`);
       w.ws.close();
     }
-    const closedIn = await waitFor(() => wsBefore.closed, 3000);
+    const closedIn = await waitFor(() => wsBefore.closed, 4000);
     assert(closedIn !== null && hasEvent(wsBefore, 'realtime:error', (p) => p.code === 'AUTHORIZATION_UNAVAILABLE'), `The existing socket was disconnected by the sweep with AUTHORIZATION_UNAVAILABLE (${closedIn} ms)`);
     assert(emitToTenant(B, 'menu:itemUpdated', { probe: 'outage' }) === false && getRealtimeSweepStats().suspended === true, 'Tenant events are suppressed while authorization cannot be verified');
     assert((await waitFor(() => getRealtimeSweepStats().timers === 0, 2000)) !== null, 'The sweep timer stopped once no authenticated socket remained');
@@ -287,15 +287,15 @@ async function run() {
     assert(wsB1.connected && wsB2.connected && wsA1.connected, 'Three sockets (two in shop B, one in shop A) are connected');
     const stats1 = getRealtimeSweepStats();
     assert(stats1.timers === 1 && stats1.running, 'Exactly one shared sweep timer runs for all sockets');
-    await sleep(1300);
+    await sleep(2300);
     const stats2 = getRealtimeSweepStats();
     assert(stats2.ticks > stats1.ticks && stats2.shopQueries - stats1.shopQueries <= stats2.ticks - stats1.ticks, `At most one batched shop query per sweep tick for all sockets and tenants (${stats2.shopQueries - stats1.shopQueries} queries in ${stats2.ticks - stats1.ticks} ticks)`);
     await shops().updateOne({ shopId: B }, { $set: { status: 'inactive' } }); // external change: no invalidation path used
     const tExt = Date.now();
     assert((await api('GET', `/public/shops/${B}/menu`)).status === 404, 'Public menu refuses the externally deactivated shop immediately (no cache window)');
     assert((await api('GET', '/products', { token: tokenB })).status === 403, 'HTTP access for the shop is refused immediately');
-    const dropMs = await waitFor(() => wsB1.closed && wsB2.closed, 3000);
-    assert(dropMs !== null, `Both already-connected shop B sockets were disconnected by the sweep (${Date.now() - tExt} ms after the change; sweep interval 400 ms)`);
+    const dropMs = await waitFor(() => wsB1.closed && wsB2.closed, 4000);
+    assert(dropMs !== null, `Both already-connected shop B sockets were disconnected by the sweep (${Date.now() - tExt} ms after the change; sweep interval 1000 ms)`);
     assert(hasEvent(wsB1, 'realtime:error', (p) => p.code === 'SHOP_NOT_ACTIVE'), 'The disconnect carried a SHOP_NOT_ACTIVE reason');
     assert(!wsA1.closed, 'Shop A\'s socket was not affected');
     assert(emitToTenant(B, 'menu:itemUpdated', { probe: 'blocked' }) === false && getRealtimeSweepStats().blockedTenants.includes(B), 'Events for the deactivated shop are no longer delivered');
@@ -308,7 +308,7 @@ async function run() {
     assert(emitToTenant(B, 'menu:itemUpdated', { probe: 'unblocked' }) === true, 'Events flow to the reactivated shop again');
     // unexpected status externally -> existing socket is dropped as well
     await shops().updateOne({ shopId: B }, { $set: { status: 'suspended' } });
-    assert((await waitFor(() => reOk.closed, 3000)) !== null, 'An externally set unexpected status also disconnects existing sockets');
+    assert((await waitFor(() => reOk.closed, 4000)) !== null, 'An externally set unexpected status also disconnects existing sockets');
     await shops().updateOne({ shopId: B }, { $set: { status: 'active' } });
 
     // ======================================================================================================

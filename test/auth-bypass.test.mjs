@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
+import { signAuthToken } from '../src/config/jwtConfig.js';
 import { httpServer } from '../src/server.js';
 import { getTenantDb } from '../src/config/tenantDbManager.js';
 
@@ -150,7 +151,7 @@ async function run() {
       { label: 'cashier_counter identity', claims: { id: 'cashier_counter', email: 'cashier@nexpos.pos', role: 'cashier', tenantId: DEFAULT_TENANT } },
     ];
     for (const { label, claims } of legacyClaims) {
-      const token = jwt.sign(claims, S, { expiresIn: '1h' });
+      const token = signAuthToken({ sessionId: 'sess_legacyfixture01', ...claims });
       const statuses = [];
       for (const [method, route, body] of protectedCalls.slice(0, 9)) statuses.push((await api(method, route, { token, body })).status);
       assert(statuses.every((s) => s === 401), `Signed ${label} is rejected (HTTP 401)`);
@@ -245,7 +246,7 @@ async function run() {
       assert(!r.connected && /Unauthorized/.test(r.error || '') && !r.ready, `Socket with demo token "${token}" is rejected`);
     }
     for (const { label, claims } of legacyClaims) {
-      const r = await socketHandshake(jwt.sign(claims, S, { expiresIn: '1h' }));
+      const r = await socketHandshake(signAuthToken({ sessionId: 'sess_legacyfixture01', ...claims }));
       assert(!r.connected && /Unauthorized/.test(r.error || ''), `Socket with signed ${label} is rejected`);
     }
     const garbage = await socketHandshake('abc.def.ghi');
@@ -268,7 +269,7 @@ async function run() {
     const authSrc = fs.readFileSync(path.join(SRC_ROOT, 'routes/authRoutes.js'), 'utf8');
     const pinHandler = authSrc.slice(authSrc.indexOf("router.post('/pin-login'"), authSrc.indexOf("// POST /api/auth/login"));
     assert(pinHandler.length > 0 && !/jwt\.sign|activeSessions|bcrypt|MANAGER_PIN|req\.body/.test(pinHandler), 'The PIN handler cannot sign tokens, create sessions, or even read the request body');
-    assert((authSrc.match(/jwt\.sign\(/g) || []).length === 1, 'Exactly one token-issuing site remains in the auth routes (email/password login)');
+    assert((authSrc.match(/signAuthToken\(/g) || []).length === 1 && !/jwt\.sign\(/.test(authSrc), 'Exactly one token-issuing site remains in the auth routes (email/password login, through the central signer)');
 
     // 9. Sandbox
     console.log('\n[9] Sandbox integrity...');

@@ -20,8 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010, tenant context 5011, corrections 5012)
-const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012];
+// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010, tenant context 5011, corrections 5012, session security 5013)
+const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012, 5013];
 
 // Never download a MongoDB binary during a test run; it must be installed beforehand (see test/README.md).
 process.env.MONGOMS_RUNTIME_DOWNLOAD = 'false';
@@ -35,6 +35,7 @@ const SUITES = [
   { name: 'Auth bypass removal & PIN disablement', file: 'test/auth-bypass.test.mjs' },
   { name: 'Trusted tenant context & DB protection', file: 'test/tenant-context.test.mjs' },
   { name: 'Tenant security corrections', file: 'test/tenant-corrections.test.mjs' },
+  { name: 'JWT, session & realtime security', file: 'test/session-security.test.mjs' },
 ];
 
 const hashTree = (dirName) => {
@@ -64,6 +65,8 @@ const baseChildEnv = () => {
 
 const randomHex = (bytes) => crypto.randomBytes(bytes).toString('hex');
 
+// The temporary mongod runs with test commands enabled (loopback only, throw-away data) so suites can inject database
+// faults such as stalled or failing queries.
 const runSuite = async (suite) => {
   const runId = randomHex(6);
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `pos-test-${runId}-`));
@@ -72,7 +75,7 @@ const runSuite = async (suite) => {
   const dbPath = path.join(runDir, 'mongo');
   for (const dir of [dataDir, backupDir, dbPath]) fs.mkdirSync(dir, { recursive: true });
 
-  const mongod = await MongoMemoryServer.create({ instance: { ip: '127.0.0.1', dbPath, storageEngine: 'wiredTiger' } });
+  const mongod = await MongoMemoryServer.create({ instance: { ip: '127.0.0.1', dbPath, storageEngine: 'wiredTiger', args: ['--setParameter', 'enableTestCommands=1'] } });
   let pins = String(1000 + (crypto.randomInt(0, 8000)));
   if (pins === '9999' || pins === '1234') pins = '4821';
 
