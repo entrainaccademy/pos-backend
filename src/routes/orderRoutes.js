@@ -11,6 +11,9 @@ import { getEffectiveSettings } from './settingRoutes.js';
 import { deductStockForOrder } from './productRoutes.js';
 import { authenticateUser, decodeAuthToken, requirePermission } from '../middleware/authMiddleware.js';
 import { PERMISSIONS } from '../config/permissions.js';
+import { logActivity } from '../models/ActivityLog.js';
+import { canCancelOrders, evaluateRefundLimit, refundLimitLogDetails, refundLimitMessage } from '../services/refundPolicy.js';
+import { cancelOrderInTransaction, CancellationResultUnknownError, CancellationUnavailableError } from '../services/orderCancellationService.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
 import {
   validateAndDeductOrderStock,
@@ -1029,17 +1032,48 @@ async function findTenantOrder(idOrNumber, tenantId) {
   return Order.findOne(query);
 }
 
+/**
+ * Side effects of a cancellation that is ALREADY COMMITTED: the in-memory order, the orders cache file and the realtime events.
+ * They run once, only after a confirmed commit, and a failure here never touches the database (the cancellation stays committed;
+ * clients reconcile from the database on their next load or reconnect).
+ */
+export async function publishOrderCancelled(order, tenantId) {
+  try {
+    const idx = memoryOrders.findIndex((o) => String(o._id) === String(order._id) || o.orderNumber === order.orderNumber);
+    const plain = order.toObject ? order.toObject() : order;
+    if (idx !== -1) memoryOrders[idx] = plain;
+    saveOrdersToDisk();
+
+    const cancelPayload = serializeRealtimeOrder(plain);
+    emitToTenant(tenantId, SOCKET_EVENTS.ORDER_CANCELLED, { order: cancelPayload });
+    if ((plain.kotRecords && plain.kotRecords.length > 0) || plain.serviceType === 'Dine in') {
+      emitToTenant(tenantId, SOCKET_EVENTS.KOT_CANCELLED, { order: cancelPayload });
+    }
+    if (plain.serviceType === 'Dine in') {
+      emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+        tableId: cancelPayload.tableId,
+        name: cancelPayload.tableNumber || '',
+        status: 'Available',
+        currentOrderId: null,
+        currentOrderNumber: '',
+      });
+    }
+  } catch (err) {
+    console.warn('[ORDER_CANCEL] The cancellation is committed, but the cache/realtime update failed:', err.message);
+  }
+}
+
 // POST /api/orders/:id/cancel - Cancel full order and restore remaining inventory stock
 router.post('/:id/cancel', authenticateUser, async (req, res, next) => {
   try {
-    const userPerms = Array.isArray(req.user?.permissions) ? req.user.permissions : [];
     const role = String(req.user?.role || '').toLowerCase();
-    const canCancel =
-      ['admin', 'shopadmin', 'superadmin', 'manager'].includes(role) ||
-      userPerms.includes(PERMISSIONS.ORDERS_CANCEL) ||
-      userPerms.includes(PERMISSIONS.ORDERS_REFUND_APPROVE);
+    const canCancel = canCancelOrders(req.user);
 
     if (!canCancel) {
+      await logActivity(req, 'ORDER_CANCEL_DENIED', 'Order', `Order cancellation denied for role ${role || 'unknown'}: no cancel permission`, {
+        targetId: String(req.params.id || ''),
+        outcome: 'DENIED',
+      });
       return res.status(403).json({
         success: false,
         error: 'Forbidden. You do not have permission to cancel orders.',
@@ -1054,62 +1088,31 @@ router.post('/:id/cancel', authenticateUser, async (req, res, next) => {
         : req.user?.tenantId;
 
     if (mongoose.connection.readyState === 1) {
-      return await tenantStorage.run({ tenantId }, async () => {
-        const order = await findTenantOrder(id, tenantId);
-        if (!order) {
-          return res.status(404).json({ success: false, error: 'Order not found' });
-        }
-
-        if (order.orderStatus === 'CANCELLED' || order.paymentStatus === 'CANCELLED' || order.stockRestored) {
-          return res.status(400).json({
-            success: false,
-            error: `Order ${order.orderNumber} is already cancelled or stock has already been restored.`,
-          });
-        }
-
-        const restoration = await restoreOrderStock({
-          order,
-          tenantId,
-          refundItems: null,
-          staffName: req.user?.name || 'Manager',
-          reason,
-          transactionType: 'Order Cancellation',
+      // One database transaction (orderCancellationService): everything commits together or nothing changes.
+      const result = await cancelOrderInTransaction({
+        req,
+        tenantId,
+        orderRef: id,
+        reason,
+        applyNote: (o) => {
+          o.kitchenNotes = [o.kitchenNotes, `Cancelled: ${reason} (${req.user?.name || 'Staff'})`].filter(Boolean).join(' | ');
+        },
+      });
+      if (result.kind === 'not_found') return res.status(404).json({ success: false, error: 'Order not found' });
+      if (result.kind === 'already') {
+        return res.status(400).json({
+          success: false,
+          error: `Order ${result.orderNumber} is already cancelled or stock has already been restored.`,
         });
+      }
+      if (result.kind === 'limit_denied') return res.status(403).json({ success: false, error: refundLimitMessage(result.limit) });
 
-        order.paymentStatus = 'CANCELLED';
-        order.orderStatus = 'CANCELLED';
-        order.kitchenNotes = [order.kitchenNotes, `Cancelled: ${reason} (${req.user?.name || 'Staff'})`]
-          .filter(Boolean)
-          .join(' | ');
-        await order.save();
-        await releaseTableForOrder(order, tenantId);
-
-        const idx = memoryOrders.findIndex((o) => String(o._id) === String(order._id) || o.orderNumber === order.orderNumber);
-        const plain = order.toObject ? order.toObject() : order;
-        if (idx !== -1) memoryOrders[idx] = plain;
-        saveOrdersToDisk();
-
-        const cancelPayload = serializeRealtimeOrder(plain);
-        emitToTenant(tenantId, SOCKET_EVENTS.ORDER_CANCELLED, { order: cancelPayload });
-        if ((plain.kotRecords && plain.kotRecords.length > 0) || plain.serviceType === 'Dine in') {
-          emitToTenant(tenantId, SOCKET_EVENTS.KOT_CANCELLED, { order: cancelPayload });
-        }
-        if (plain.serviceType === 'Dine in') {
-          emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
-            tableId: cancelPayload.tableId,
-            name: cancelPayload.tableNumber || '',
-            status: 'Available',
-            currentOrderId: null,
-            currentOrderNumber: '',
-          });
-        }
-
-        return res.json({
-          success: true,
-          message: `Order ${order.orderNumber} cancelled and inventory restored.`,
-          data: order,
-          restoredMovements: restoration.restoredMovements,
-        });
+      await publishOrderCancelled(result.order, tenantId);
+      return res.json({
+        success: true,
+        message: `Order ${result.order.orderNumber} cancelled and inventory restored.`,
+        data: result.order,
+        restoredMovements: result.restoration.restoredMovements,
       });
     }
 
@@ -1117,6 +1120,16 @@ router.post('/:id/cancel', authenticateUser, async (req, res, next) => {
     if (!memOrder) return res.status(404).json({ success: false, error: 'Order not found' });
     if (memOrder.orderStatus === 'CANCELLED' || memOrder.stockRestored) {
       return res.status(400).json({ success: false, error: 'Order is already cancelled or stock was already restored.' });
+    }
+    const memLimit = evaluateRefundLimit(req.user, memOrder.total);
+    if (memLimit.denied) {
+      await logActivity(req, 'REFUND_REJECTED_LIMIT', 'Order', refundLimitLogDetails(memOrder.orderNumber, memLimit), {
+        targetId: String(memOrder._id || memOrder.orderNumber),
+        targetName: memOrder.orderNumber,
+        outcome: 'DENIED',
+        metadata: { orderTotal: memLimit.orderTotal, maxRefund: memLimit.maxRefund, invalidLimit: memLimit.invalidLimit },
+      });
+      return res.status(403).json({ success: false, error: refundLimitMessage(memLimit) });
     }
     const memRest = await restoreOrderStock({
       order: memOrder,
@@ -1130,6 +1143,11 @@ router.post('/:id/cancel', authenticateUser, async (req, res, next) => {
     memOrder.paymentStatus = 'CANCELLED';
     memOrder.stockRestored = true;
     saveOrdersToDisk();
+    await logActivity(req, 'ORDER_CANCELLED', 'Order', `Order ${memOrder.orderNumber} cancelled & refunded (₹${memLimit.orderTotal}). Reason: ${reason}`, {
+      targetId: String(memOrder._id || memOrder.orderNumber),
+      targetName: memOrder.orderNumber,
+      metadata: { orderTotal: memLimit.orderTotal, reason, refundedBy: req.user?.name },
+    });
 
     const memCancelPayload = serializeRealtimeOrder(memOrder);
     emitToTenant(tenantId, SOCKET_EVENTS.ORDER_CANCELLED, { order: memCancelPayload });
@@ -1151,6 +1169,9 @@ router.post('/:id/cancel', authenticateUser, async (req, res, next) => {
       restoredMovements: memRest.restoredMovements,
     });
   } catch (error) {
+    if (error instanceof CancellationUnavailableError || error instanceof CancellationResultUnknownError) {
+      return res.status(503).json({ success: false, error: error.message, code: error.code });
+    }
     if (error instanceof InventoryValidationError || error.statusCode === 400) {
       return res.status(400).json({ success: false, error: error.message });
     }

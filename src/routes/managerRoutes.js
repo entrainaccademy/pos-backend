@@ -13,7 +13,9 @@ import { Supplier, PurchaseReturn, StockTransfer } from '../models/InventoryMast
 import { verifyManager, verifyRoles, checkPermission } from '../middleware/authMiddleware.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
 import { logActivity } from '../models/ActivityLog.js';
-import { memoryOrders } from './orderRoutes.js';
+import { canCancelOrders, evaluateRefundLimit, refundLimitLogDetails, refundLimitMessage } from '../services/refundPolicy.js';
+import { cancelOrderInTransaction, CancellationResultUnknownError, CancellationUnavailableError } from '../services/orderCancellationService.js';
+import { memoryOrders, publishOrderCancelled } from './orderRoutes.js';
 import { memoryProducts } from './productRoutes.js';
 import { restoreOrderStock, InventoryValidationError } from '../services/inventoryService.js';
 
@@ -1942,98 +1944,98 @@ router.post('/wastages', verifyManager, async (req, res, next) => {
 // =========================================================================
 router.post('/orders/:id/cancel', verifyManager, checkPermission('canApproveRefunds'), async (req, res, next) => {
   try {
+    // Same cancellation permission as POST /api/orders/:id/cancel; refused before the order is even loaded
+    if (!canCancelOrders(req.user)) {
+      const role = String(req.user?.role || '').toLowerCase();
+      await logActivity(req, 'ORDER_CANCEL_DENIED', 'Order', `Order cancellation denied for role ${role || 'unknown'}: no cancel permission`, {
+        targetId: String(req.params.id || ''),
+        outcome: 'DENIED',
+      });
+      return res.status(403).json({ success: false, error: 'Forbidden. You do not have permission to cancel orders.' });
+    }
     const { id } = req.params;
     const { reason = 'Order cancelled by manager' } = req.body;
 
-    let order = null;
-    const isObjId = mongoose.Types.ObjectId.isValid(id);
     if (mongoose.connection.readyState === 1) {
-      order = await Order.findOne(
-        isObjId ? { $or: [{ _id: id }, { orderNumber: id }] } : { orderNumber: id }
-      );
-    } else {
-      order = memoryOrders.find((o) => String(o._id) === String(id) || o.orderNumber === id);
+      const tenantId = req.tenantId || req.user?.tenantId;
+      if (!tenantId) {
+        return res.status(403).json({ success: false, error: 'Forbidden. Tenant context is required to cancel orders.' });
+      }
+      // One database transaction (orderCancellationService), shared with POST /api/orders/:id/cancel
+      const result = await cancelOrderInTransaction({
+        req,
+        tenantId,
+        orderRef: id,
+        reason,
+        applyNote: (o) => {
+          o.notes = (o.notes ? o.notes + ' | ' : '') + `Cancelled: ${reason} (by ${req.user?.name || 'Manager'})`;
+        },
+      });
+      if (result.kind === 'not_found') return res.status(404).json({ success: false, error: 'Order not found' });
+      if (result.kind === 'already') {
+        return res.status(400).json({
+          success: false,
+          error: `Order ${result.orderNumber} is already cancelled or stock was already restored.`,
+        });
+      }
+      if (result.kind === 'limit_denied') return res.status(403).json({ success: false, error: refundLimitMessage(result.limit) });
+
+      await publishOrderCancelled(result.order, tenantId);
+      return res.status(200).json({
+        success: true,
+        message: 'Order cancelled and stock restored successfully',
+        data: result.order,
+        restoredMovements: result.restoration.restoredMovements || [],
+      });
     }
 
+    // Database-less (in-memory) mode
+    const order = memoryOrders.find((o) => String(o._id) === String(id) || o.orderNumber === id);
     if (!order) {
       return res.status(404).json({ success: false, error: 'Order not found' });
     }
-
     if (order.orderStatus === 'CANCELLED' || order.paymentStatus === 'CANCELLED' || order.stockRestored) {
       return res.status(400).json({
         success: false,
         error: `Order ${order.orderNumber} is already cancelled or stock was already restored.`,
       });
     }
-
-    // Manager approval limit check
-    const maxRefund = Number(req.user?.rawPermissions?.maxRefundLimit || 2500);
-    const orderTotal = Number(order.total || 0);
-
-    if (!['admin', 'shopadmin', 'superadmin'].includes(req.user?.role) && orderTotal > maxRefund) {
-      await logActivity(req, 'REFUND_REJECTED_LIMIT', 'Order', `Refund exceeded limit for order ${order.orderNumber} (₹${orderTotal} > limit ₹${maxRefund})`, {
+    const limit = evaluateRefundLimit(req.user, order.total);
+    if (limit.denied) {
+      await logActivity(req, 'REFUND_REJECTED_LIMIT', 'Order', refundLimitLogDetails(order.orderNumber, limit), {
         targetId: String(order._id || order.orderNumber),
         targetName: order.orderNumber,
         outcome: 'DENIED',
-        metadata: { orderTotal, maxRefund },
+        metadata: { orderTotal: limit.orderTotal, maxRefund: limit.maxRefund, invalidLimit: limit.invalidLimit },
       });
-      return res.status(403).json({
-        success: false,
-        error: `Order total of ₹${orderTotal} exceeds your manager refund approval limit of ₹${maxRefund}. Super Admin approval is required.`,
-      });
+      return res.status(403).json({ success: false, error: refundLimitMessage(limit) });
     }
-
-    let restoredMovements = [];
-    if (mongoose.connection.readyState === 1) {
-      const restoration = await restoreOrderStock({
-        order,
-        tenantId: order.tenantId || req.user?.tenantId,
-        refundItems: null,
-        staffName: req.user?.name || 'Manager',
-        reason,
-        transactionType: 'Order Cancellation',
-      });
-      restoredMovements = restoration.restoredMovements || [];
-
-      order.paymentStatus = 'CANCELLED';
-      order.orderStatus = 'CANCELLED';
-      order.notes = (order.notes ? order.notes + ' | ' : '') + `Cancelled: ${reason} (by ${req.user?.name || 'Manager'})`;
-      await order.save();
-
-      const memIdx = memoryOrders.findIndex(
-        (o) => String(o._id) === String(order._id) || o.orderNumber === order.orderNumber
-      );
-      if (memIdx !== -1) {
-        memoryOrders[memIdx] = order.toObject ? order.toObject() : order;
-      }
-    } else {
-      const memRest = await restoreOrderStock({
-        order,
-        tenantId: order.tenantId || req.user?.tenantId,
-        refundItems: null,
-        staffName: req.user?.name || 'Manager',
-        reason,
-        transactionType: 'Order Cancellation',
-      });
-      restoredMovements = memRest.restoredMovements || [];
-      order.paymentStatus = 'CANCELLED';
-      order.orderStatus = 'CANCELLED';
-      order.stockRestored = true;
-    }
-
-    await logActivity(req, 'ORDER_CANCELLED', 'Order', `Order ${order.orderNumber} cancelled & refunded (₹${orderTotal}). Reason: ${reason}`, {
+    const memRest = await restoreOrderStock({
+      order,
+      tenantId: order.tenantId || req.user?.tenantId,
+      refundItems: null,
+      staffName: req.user?.name || 'Manager',
+      reason,
+      transactionType: 'Order Cancellation',
+    });
+    order.paymentStatus = 'CANCELLED';
+    order.orderStatus = 'CANCELLED';
+    order.stockRestored = true;
+    await logActivity(req, 'ORDER_CANCELLED', 'Order', `Order ${order.orderNumber} cancelled & refunded (₹${limit.orderTotal}). Reason: ${reason}`, {
       targetId: String(order._id || order.orderNumber),
       targetName: order.orderNumber,
-      metadata: { orderTotal, reason, refundedBy: req.user?.name, restoredMovements },
+      metadata: { orderTotal: limit.orderTotal, reason, refundedBy: req.user?.name, restoredMovements: memRest.restoredMovements || [] },
     });
-
     res.status(200).json({
       success: true,
       message: 'Order cancelled and stock restored successfully',
       data: order,
-      restoredMovements,
+      restoredMovements: memRest.restoredMovements || [],
     });
   } catch (error) {
+    if (error instanceof CancellationUnavailableError || error instanceof CancellationResultUnknownError) {
+      return res.status(503).json({ success: false, error: error.message, code: error.code });
+    }
     if (error instanceof InventoryValidationError || error.statusCode === 400) {
       return res.status(400).json({ success: false, error: error.message });
     }

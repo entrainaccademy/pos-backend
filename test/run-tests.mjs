@@ -17,11 +17,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoMemoryReplSet, MongoMemoryServer } from 'mongodb-memory-server';
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010, tenant context 5011, corrections 5012, session security 5013, credential security 5014)
-const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012, 5013, 5014];
+// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010, tenant context 5011, corrections 5012, session security 5013, credential security 5014, integrated security 5015, refund authorization 5016, cancellation failure recovery 5017, cancellation on a standalone database 5018, transactional cancellation 5019, inventory restoration race 5020, order stock reconciliation 5021)
+const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012, 5013, 5014, 5015, 5016, 5017, 5018, 5019, 5020, 5021];
 
 // Never download a MongoDB binary during a test run; it must be installed beforehand (see test/README.md).
 process.env.MONGOMS_RUNTIME_DOWNLOAD = 'false';
@@ -37,6 +37,13 @@ const SUITES = [
   { name: 'Tenant security corrections', file: 'test/tenant-corrections.test.mjs' },
   { name: 'JWT, session & realtime security', file: 'test/session-security.test.mjs' },
   { name: 'Credential removal & provisioning', file: 'test/credential-security.test.mjs' },
+  { name: 'Integrated security regression', file: 'test/security-integration.test.mjs' },
+  { name: 'Refund authorization (F-1)', file: 'test/refund-authorization.test.mjs' },
+  { name: 'Cancellation failure recovery', file: 'test/refund-failure-recovery.test.mjs' },
+  { name: 'Transactional cancellation', file: 'test/cancellation-transaction.test.mjs' },
+  { name: 'Inventory restoration races (F-5)', file: 'test/inventory-restoration-race.test.mjs' },
+  { name: 'Order-creation stock reconciliation (F-7)', file: 'test/order-stock-reconciliation.test.mjs' },
+  { name: 'Cancellation without transactions (standalone)', file: 'test/cancellation-standalone.test.mjs', topology: 'standalone' },
 ];
 
 const hashTree = (dirName) => {
@@ -68,6 +75,23 @@ const randomHex = (bytes) => crypto.randomBytes(bytes).toString('hex');
 
 // The temporary mongod runs with test commands enabled (loopback only, throw-away data) so suites can inject database
 // faults such as stalled or failing queries.
+//
+// Order cancellation is one MongoDB transaction, which needs a replica set, so every suite runs against a SINGLE-NODE replica
+// set on 127.0.0.1 (one mongod, data inside the run folder, same binary, same isolation guards). Only the suite that proves
+// cancellation refuses to run without transactions asks for `topology: 'standalone'`.
+const startDatabase = async (suite, dbPath) => {
+  const args = ['--setParameter', 'enableTestCommands=1'];
+  if (suite.topology === 'standalone') {
+    const server = await MongoMemoryServer.create({ instance: { ip: '127.0.0.1', dbPath, storageEngine: 'wiredTiger', args } });
+    return { getUri: (db) => server.getUri(db), stop: (opts) => server.stop(opts) };
+  }
+  const replSet = await MongoMemoryReplSet.create({
+    replSet: { count: 1, dbName: 'platform_master', ip: '127.0.0.1', storageEngine: 'wiredTiger' },
+    instanceOpts: [{ ip: '127.0.0.1', dbPath, args }],
+  });
+  return { getUri: (db) => replSet.getUri(db), stop: (opts) => replSet.stop(opts) };
+};
+
 const runSuite = async (suite) => {
   const runId = randomHex(6);
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `pos-test-${runId}-`));
@@ -76,7 +100,7 @@ const runSuite = async (suite) => {
   const dbPath = path.join(runDir, 'mongo');
   for (const dir of [dataDir, backupDir, dbPath]) fs.mkdirSync(dir, { recursive: true });
 
-  const mongod = await MongoMemoryServer.create({ instance: { ip: '127.0.0.1', dbPath, storageEngine: 'wiredTiger', args: ['--setParameter', 'enableTestCommands=1'] } });
+  const mongod = await startDatabase(suite, dbPath);
   let pins = String(1000 + (crypto.randomInt(0, 8000)));
   if (pins === '9999' || pins === '1234') pins = '4821';
 

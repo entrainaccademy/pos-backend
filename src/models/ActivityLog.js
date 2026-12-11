@@ -127,7 +127,9 @@ export async function logActivity(req, action, resource, details, options = {}) 
     };
 
     if (mongoose.connection.readyState === 1) {
-      await ActivityLog.create(logEntry);
+      // `options.session` makes the record part of the caller's transaction (it commits or rolls back with it)
+      if (options.session) await ActivityLog.create([logEntry], { session: options.session });
+      else await ActivityLog.create(logEntry);
     } else {
       memoryActivityLogs.unshift({
         _id: `act_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -138,6 +140,8 @@ export async function logActivity(req, action, resource, details, options = {}) 
       }
     }
   } catch (err) {
+    // `options.strict` (used for records that must commit together with a financial operation) never swallows the failure
+    if (options.strict) throw err;
     console.warn('[AUDIT_LOG_ERROR] Could not write activity log:', err.message);
   }
 }

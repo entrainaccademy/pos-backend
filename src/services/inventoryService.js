@@ -471,12 +471,15 @@ export async function validateAndDeductOrderStock({
         const computedPrevStock = roundStock(exactNewStock + totalNeeded);
         preStockMap.set(pidStr, computedPrevStock);
 
-        await Product.updateOne(buildTenantQuery(tenantId, { _id: product._id }), {
-          $set: {
-            stockQuantity: exactNewStock,
-            isAvailable: exactNewStock > 0 ? updated.isAvailable : false,
-          },
-        });
+        // The quantity was already changed atomically by the $inc above and is NEVER written again here: an absolute write of a value
+        // read earlier would overwrite a sale, rollback or restoration that landed in between. Availability follows the CURRENT stored
+        // stock: only a product whose stored stock is 0 or less is marked unavailable (an already unavailable product is left alone).
+        if (exactNewStock <= 0) {
+          await Product.updateOne(
+            buildTenantQuery(tenantId, { _id: product._id, stockQuantity: { $lte: 0 }, isAvailable: { $ne: false } }),
+            { $set: { isAvailable: false } }
+          );
+        }
 
         appliedDeductions.push({
           productId: product._id,
@@ -501,8 +504,10 @@ export async function validateAndDeductOrderStock({
             },
           }),
           {
+            // variant and aggregate quantity change together in this one atomic update (the aggregate is never recomputed from a stale document)
             $inc: {
               'variants.$.stockQuantity': -totalNeeded,
+              stockQuantity: -totalNeeded,
             },
           },
           { new: true }
@@ -536,15 +541,6 @@ export async function validateAndDeductOrderStock({
         const exactVarNew = roundStock(Math.max(0, updatedVar?.stockQuantity || 0));
         const computedVarPrev = roundStock(exactVarNew + totalNeeded);
         preStockMap.set(vKey, computedVarPrev);
-
-        const totalVariantStock = roundStock(
-          (updated.variants || []).reduce((sum, v) => sum + Math.max(0, Number(v.stockQuantity || 0)), 0)
-        );
-        await Product.updateOne(buildTenantQuery(tenantId, { _id: product._id }), {
-          $set: {
-            stockQuantity: totalVariantStock,
-          },
-        });
 
         appliedVariantDeductions.push({
           productId: product._id,
@@ -702,6 +698,66 @@ export async function validateAndDeductOrderStock({
   };
 }
 
+const STOCK_DECIMALS = 4;
+
+/**
+ * Atomically credits stock back to a product (or one of its variants) and appends the matching stockHistory entry in ONE
+ * update, so that
+ *   - a concurrent sale or another restoration is never overwritten (the new quantity is computed from the CURRENT stored value,
+ *     never from an earlier read), and
+ *   - the history entry records the REAL previous and resulting quantities of that exact update.
+ * Returns { previousStock, newStock } as stored (for the variant when one is given), or null when no document matched.
+ * The caller writes the inventory ledger row from these values. The caller's session, when given, makes it part of its transaction.
+ */
+async function creditStockAtomically({ filter, qty, historyEntry, variantName = null, session = null }) {
+  const round = (expr) => ({ $round: [expr, STOCK_DECIMALS] });
+  const currentTotal = { $ifNull: ['$stockQuantity', 0] };
+  const newTotal = round({ $add: [currentTotal, qty] });
+  const stage = { isAvailable: true };
+  let previousExpr = currentTotal;
+  let newExpr = newTotal;
+  if (variantName) {
+    const matching = { $arrayElemAt: [{ $filter: { input: { $ifNull: ['$variants', []] }, as: 'v', cond: { $eq: ['$$v.name', variantName] } } }, 0] };
+    previousExpr = { $let: { vars: { m: matching }, in: { $ifNull: ['$$m.stockQuantity', 0] } } };
+    newExpr = round({ $add: [previousExpr, qty] });
+    stage.variants = {
+      $map: {
+        input: { $ifNull: ['$variants', []] },
+        as: 'v',
+        in: {
+          $cond: [
+            { $eq: ['$$v.name', variantName] },
+            { $mergeObjects: ['$$v', { stockQuantity: round({ $add: [{ $ifNull: ['$$v.stockQuantity', 0] }, qty] }) }] },
+            '$$v',
+          ],
+        },
+      },
+    };
+  }
+  stage.stockQuantity = newTotal;
+  stage.stockHistory = {
+    $slice: [
+      {
+        $concatArrays: [
+          { $ifNull: ['$stockHistory', []] },
+          [{ $mergeObjects: [{ $literal: historyEntry }, { previousStock: previousExpr, newStock: newExpr }] }],
+        ],
+      },
+      -100,
+    ],
+  };
+  const after = await Product.findOneAndUpdate(filter, [{ $set: stage }], {
+    new: true,
+    updatePipeline: true,
+    projection: { stockQuantity: 1, variants: 1 },
+    ...(session ? { session } : {}),
+  });
+  if (!after) return null;
+  const stored = variantName ? (after.variants || []).find((v) => v.name === variantName)?.stockQuantity : after.stockQuantity;
+  const newStock = roundStock(stored || 0);
+  return { previousStock: roundStock(newStock - qty), newStock };
+}
+
 /**
  * Restores deducted inventory for either full order cancellation/refund or partial item refund.
  * Guards strictly against duplicate restoration.
@@ -714,6 +770,7 @@ export async function restoreOrderStock({
   staffName = 'Manager',
   reason = 'Order Cancelled',
   transactionType = null,
+  session = null,
 }) {
   if (!order) {
     throw new InventoryValidationError('Order not found', 404);
@@ -721,6 +778,10 @@ export async function restoreOrderStock({
 
   const useDb = mongoose.connection.readyState === 1;
   const effectiveTenant = tenantId || order.tenantId;
+  // `session` (explicit, never implicit) makes every database write of this restoration part of the caller's transaction.
+  // Callers that pass no session behave exactly as before.
+  const sessionOptions = session ? { session } : {};
+  const createLedgerEntry = (payload) => (session ? InventoryTransaction.create([payload], sessionOptions) : InventoryTransaction.create(payload));
   if (!effectiveTenant) {
     throw new InventoryValidationError('A verified tenant is required for stock restoration.', 400);
   }
@@ -802,11 +863,11 @@ export async function restoreOrderStock({
   const loadProd = async (productId, name) => {
     if (useDb) {
       if (productId && mongoose.Types.ObjectId.isValid(String(productId))) {
-        const p = await Product.findOne(buildTenantQuery(effectiveTenant, { _id: productId }));
+        const p = await Product.findOne(buildTenantQuery(effectiveTenant, { _id: productId })).session(session);
         if (p) return p;
       }
       if (name) {
-        return Product.findOne(buildTenantQuery(effectiveTenant, { name: String(name).trim() }));
+        return Product.findOne(buildTenantQuery(effectiveTenant, { name: String(name).trim() })).session(session);
       }
       return null;
     }
@@ -866,10 +927,10 @@ export async function restoreOrderStock({
             )
           : null;
 
-        const prevStock = roundStock(
+        let prevStock = roundStock(
           matchedRestoreVar ? matchedRestoreVar.stockQuantity || 0 : prod.stockQuantity || 0
         );
-        const newStock = roundStock(prevStock + targetQty);
+        let newStock = roundStock(prevStock + targetQty);
         const unit = mv.unit || normalizeUnit(prod.unit || 'piece');
         const txType =
           transactionType ||
@@ -915,38 +976,23 @@ export async function restoreOrderStock({
         };
 
         if (useDb) {
-          if (matchedRestoreVar) {
-            await Product.updateOne(
-              buildTenantQuery(effectiveTenant, {
-                _id: prod._id,
-                'variants.name': matchedRestoreVar.name,
-              }),
-              {
-                $inc: {
-                  'variants.$.stockQuantity': targetQty,
-                  stockQuantity: targetQty,
-                },
-                $set: { isAvailable: true },
-                $push: {
-                  stockHistory: {
-                    $each: [historyEntry],
-                    $slice: -100,
-                  },
-                },
-              }
-            );
-          } else {
-            await Product.updateOne(buildTenantQuery(effectiveTenant, { _id: prod._id }), {
-              $set: { stockQuantity: newStock, isAvailable: true },
-              $push: {
-                stockHistory: {
-                  $each: [historyEntry],
-                  $slice: -100,
-                },
-              },
-            });
+          // one atomic update: stock, availability and the history entry with its real previous / resulting quantities
+          const applied = await creditStockAtomically({
+            filter: matchedRestoreVar
+              ? buildTenantQuery(effectiveTenant, { _id: prod._id, 'variants.name': matchedRestoreVar.name })
+              : buildTenantQuery(effectiveTenant, { _id: prod._id }),
+            qty: targetQty,
+            historyEntry,
+            variantName: matchedRestoreVar ? matchedRestoreVar.name : null,
+            session,
+          });
+          if (applied) {
+            prevStock = applied.previousStock;
+            newStock = applied.newStock;
+            txPayload.previousStock = prevStock;
+            txPayload.remainingStock = newStock;
           }
-          await InventoryTransaction.create(txPayload);
+          await createLedgerEntry(txPayload);
         } else {
           if (matchedRestoreVar) {
             matchedRestoreVar.stockQuantity = newStock;
@@ -981,8 +1027,8 @@ export async function restoreOrderStock({
     } else if (order.stockDeducted) {
       const prod = await loadProd(orderItem.product, orderItem.name);
       if (prod && prod.trackStock !== false) {
-        const prevStock = roundStock(prod.stockQuantity || 0);
-        const newStock = roundStock(prevStock + qtyToRestore);
+        let prevStock = roundStock(prod.stockQuantity || 0);
+        let newStock = roundStock(prevStock + qtyToRestore);
         const unit = normalizeUnit(prod.unit || 'piece');
         const txType =
           transactionType || (isPartialRequest ? 'Stock Restoration' : 'Order Cancellation');
@@ -1016,11 +1062,19 @@ export async function restoreOrderStock({
         };
 
         if (useDb) {
-          await Product.updateOne(buildTenantQuery(effectiveTenant, { _id: prod._id }), {
-            $set: { stockQuantity: newStock, isAvailable: true },
-            $push: { stockHistory: { $each: [historyEntry], $slice: -100 } },
+          const applied = await creditStockAtomically({
+            filter: buildTenantQuery(effectiveTenant, { _id: prod._id }),
+            qty: qtyToRestore,
+            historyEntry,
+            session,
           });
-          await InventoryTransaction.create(txPayload);
+          if (applied) {
+            prevStock = applied.previousStock;
+            newStock = applied.newStock;
+            txPayload.previousStock = prevStock;
+            txPayload.remainingStock = newStock;
+          }
+          await createLedgerEntry(txPayload);
         } else {
           prod.stockQuantity = newStock;
           prod.stock = newStock;
