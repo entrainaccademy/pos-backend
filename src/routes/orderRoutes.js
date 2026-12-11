@@ -15,6 +15,7 @@ import { logActivity } from '../models/ActivityLog.js';
 import { canCancelOrders, evaluateRefundLimit, refundLimitLogDetails, refundLimitMessage } from '../services/refundPolicy.js';
 import { cancelOrderInTransaction, CancellationResultUnknownError, CancellationUnavailableError } from '../services/orderCancellationService.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
+import { addItemsInTransaction, AddItemsResultUnknownError, AddItemsUnavailableError } from '../services/orderAddItemsService.js';
 import {
   validateAndDeductOrderStock,
   restoreOrderStock,
@@ -1368,6 +1369,30 @@ function applyAddedItemsToOrder(order, newSanitizedItems, kitchenNotes, addedBy,
   return newKot;
 }
 
+/**
+ * Side effects of an add-items request that is ALREADY COMMITTED: the in-memory order, the orders cache file and the realtime
+ * events. They run once, only after a confirmed commit; a failure here never touches the database or the stock.
+ */
+export async function publishOrderItemsAdded(plain, newKot, tenantId) {
+  try {
+    const idx = memoryOrders.findIndex((o) => String(o._id) === String(plain._id) || o.orderNumber === plain.orderNumber);
+    if (idx !== -1) memoryOrders[idx] = plain;
+    saveOrdersToDisk();
+
+    const addRtPayload = serializeRealtimeOrder(plain, { kotNumber: newKot.kotNumber });
+    emitToTenant(tenantId, SOCKET_EVENTS.KOT_CREATED, { order: addRtPayload, kot: newKot });
+    emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: addRtPayload });
+    emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, {
+      tableId: addRtPayload.tableId,
+      name: addRtPayload.tableNumber || '',
+      currentOrderId: addRtPayload.orderId,
+      currentOrderNumber: addRtPayload.orderNumber,
+    });
+  } catch (err) {
+    console.warn('[ORDER_ADD_ITEMS] The items are committed, but the cache/realtime update failed:', err.message);
+  }
+}
+
 // POST /api/orders/:id/add-items - Append additional food items to an occupied table order & issue a new KOT
 router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
   try {
@@ -1422,63 +1447,40 @@ router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
     };
 
     if (mongoose.connection.readyState === 1) {
-      return await tenantStorage.run({ tenantId }, async () => {
-        const order = await findTenantOrder(id, tenantId);
-        if (!order) {
-          return res.status(404).json({ success: false, error: 'Active table order not found.' });
-        }
-        if (
-          order.paymentStatus === 'PAID' ||
-          ['COMPLETED', 'CANCELLED', 'REFUNDED'].includes(order.orderStatus)
-        ) {
-          return res.status(400).json({
-            success: false,
-            error: `Cannot add items to order ${order.orderNumber} because it is already ${order.orderStatus.toLowerCase()}.`,
-          });
-        }
-
-        const stockResult = await validateAddedStock(order);
-        if (stockResult.stockErrorStatus) {
-          return res.status(400).json({
-            success: false,
-            error: stockResult.stockErr.message,
-            shortages: stockResult.stockErr.shortages || [],
-          });
-        }
-
-        const newKot = applyAddedItemsToOrder(
-          order,
-          newSanitizedItems,
-          kitchenNotes,
-          addedByName,
-          stockResult,
-          settings
-        );
-        await order.save();
-
-        const idx = memoryOrders.findIndex(
-          (o) => String(o._id) === String(order._id) || o.orderNumber === order.orderNumber
-        );
-        const plain = order.toObject ? order.toObject() : order;
-        if (idx !== -1) memoryOrders[idx] = plain;
-        saveOrdersToDisk();
-
-        const addRtPayload = serializeRealtimeOrder(plain, { kotNumber: newKot.kotNumber });
-        emitToTenant(tenantId, SOCKET_EVENTS.KOT_CREATED, { order: addRtPayload, kot: newKot });
-        emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: addRtPayload });
-        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_UPDATED, {
-          tableId: addRtPayload.tableId,
-          name: addRtPayload.tableNumber || '',
-          currentOrderId: addRtPayload.orderId,
-          currentOrderNumber: addRtPayload.orderNumber,
+      // One database transaction for the whole operation (see orderAddItemsService.js). The cache and realtime updates below run
+      // only after the commit is confirmed.
+      const result = await addItemsInTransaction({
+        tenantId,
+        orderRef: id,
+        items: newSanitizedItems,
+        kitchenNotes,
+        addedBy: addedByName,
+        settings,
+        applyAdded: applyAddedItemsToOrder,
+      });
+      if (result.kind === 'not_found') {
+        return res.status(404).json({ success: false, error: 'Active table order not found.' });
+      }
+      if (result.kind === 'ineligible') {
+        return res.status(400).json({ success: false, error: result.message });
+      }
+      if (result.kind === 'stock_error') {
+        return res.status(400).json({
+          success: false,
+          error: result.error.message,
+          shortages: result.error.shortages || [],
         });
+      }
 
-        return res.status(200).json({
-          success: true,
-          message: `Added ${newSanitizedItems.length} item(s) to ${order.orderNumber} (${newKot.kotNumber}).`,
-          data: plain,
-          newKot,
-        });
+      const { order, newKot } = result;
+      const plain = order.toObject ? order.toObject() : order;
+      await publishOrderItemsAdded(plain, newKot, tenantId);
+
+      return res.status(200).json({
+        success: true,
+        message: `Added ${newSanitizedItems.length} item(s) to ${order.orderNumber} (${newKot.kotNumber}).`,
+        data: plain,
+        newKot,
       });
     }
 
@@ -1539,6 +1541,9 @@ router.post('/:id/add-items', authenticateUser, async (req, res, next) => {
       newKot,
     });
   } catch (error) {
+    if (error instanceof AddItemsUnavailableError || error instanceof AddItemsResultUnknownError) {
+      return res.status(503).json({ success: false, error: error.message, code: error.code });
+    }
     next(error);
   }
 });

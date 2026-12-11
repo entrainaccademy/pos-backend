@@ -20,8 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { MongoMemoryReplSet, MongoMemoryServer } from 'mongodb-memory-server';
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010, tenant context 5011, corrections 5012, session security 5013, credential security 5014, integrated security 5015, refund authorization 5016, cancellation failure recovery 5017, cancellation on a standalone database 5018, transactional cancellation 5019, inventory restoration race 5020, order stock reconciliation 5021)
-const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012, 5013, 5014, 5015, 5016, 5017, 5018, 5019, 5020, 5021];
+// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010, tenant context 5011, corrections 5012, session security 5013, credential security 5014, integrated security 5015, refund authorization 5016, cancellation failure recovery 5017, cancellation on a standalone database 5018, transactional cancellation 5019, inventory restoration race 5020, order stock reconciliation 5021, order-creation concurrency audit 5022, transactional add-items 5023, add-items on a standalone database 5024, add-items final verification 5025)
+const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012, 5013, 5014, 5015, 5016, 5017, 5018, 5019, 5020, 5021, 5022, 5023, 5024, 5025];
 
 // Never download a MongoDB binary during a test run; it must be installed beforehand (see test/README.md).
 process.env.MONGOMS_RUNTIME_DOWNLOAD = 'false';
@@ -43,7 +43,12 @@ const SUITES = [
   { name: 'Transactional cancellation', file: 'test/cancellation-transaction.test.mjs' },
   { name: 'Inventory restoration races (F-5)', file: 'test/inventory-restoration-race.test.mjs' },
   { name: 'Order-creation stock reconciliation (F-7)', file: 'test/order-stock-reconciliation.test.mjs' },
+  { name: 'Transactional add-items (F-8)', file: 'test/add-items-transaction.test.mjs' },
+  { name: 'Add-items final verification (post-commit, fallback, interleavings, KOT history)', file: 'test/add-items-verification.test.mjs' },
+  // Audit-only (Step 8.4.5B): intentionally reproduces OPEN defects, so it is excluded from the default run and starts only when named.
+  { name: 'Order-creation concurrency AUDIT (F-6, intentional reproduction)', file: 'test/order-creation-concurrency-audit.test.mjs', auditOnly: true },
   { name: 'Cancellation without transactions (standalone)', file: 'test/cancellation-standalone.test.mjs', topology: 'standalone' },
+  { name: 'Add-items without transactions (standalone)', file: 'test/add-items-standalone.test.mjs', topology: 'standalone' },
 ];
 
 const hashTree = (dirName) => {
@@ -155,7 +160,7 @@ const suiteFilter = process.argv[2];
 const main = async () => {
   const before = snapshotReal();
   const results = [];
-  for (const suite of SUITES.filter((s) => !suiteFilter || s.file.includes(suiteFilter))) {
+  for (const suite of SUITES.filter((s) => (suiteFilter ? s.file.includes(suiteFilter) : !s.auditOnly))) {
     try {
       results.push(await runSuite(suite));
     } catch (err) {

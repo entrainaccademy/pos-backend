@@ -53,6 +53,7 @@ export async function validateAndDeductOrderStock({
   orderId = null,
   orderNumber = '',
   staffName = 'Cashier',
+  session = null,
 }) {
   if (!tenantId) {
     throw new InventoryValidationError('A verified tenant is required for stock deduction.', 400);
@@ -62,6 +63,10 @@ export async function validateAndDeductOrderStock({
   }
 
   const useDb = mongoose.connection.readyState === 1;
+  // `session` (explicit, never implicit) makes EVERY database operation of this deduction part of the caller's transaction (reads, the
+  // atomic stock updates, stock history and ledger rows). When it is given, a failure aborts the whole transaction, so no manual
+  // compensation runs. Callers that pass no session behave exactly as before.
+  const sessionOptions = session ? { session } : {};
 
   // Step 1: Collect movements & aggregate deductions per productId and per variantKey
   const rawMovements = [];
@@ -74,7 +79,7 @@ export async function validateAndDeductOrderStock({
     if (productCache.has(idStr)) return productCache.get(idStr);
     if (useDb) {
       if (!mongoose.Types.ObjectId.isValid(idStr)) return null;
-      const prod = await Product.findOne(buildTenantQuery(tenantId, { _id: productId }));
+      const prod = await Product.findOne(buildTenantQuery(tenantId, { _id: productId }), null, sessionOptions);
       if (prod) productCache.set(idStr, prod);
       return prod;
     }
@@ -92,7 +97,9 @@ export async function validateAndDeductOrderStock({
       return Product.findOne(
         buildTenantQuery(tenantId, {
           name: { $regex: new RegExp(`^${cleanName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
-        })
+        }),
+        null,
+        sessionOptions
       );
     }
     return (
@@ -108,7 +115,7 @@ export async function validateAndDeductOrderStock({
     if (item.recipeId) {
       if (useDb) {
         if (!mongoose.Types.ObjectId.isValid(String(item.recipeId))) return null;
-        return Recipe.findOne(buildTenantQuery(tenantId, { _id: item.recipeId }));
+        return Recipe.findOne(buildTenantQuery(tenantId, { _id: item.recipeId }), null, sessionOptions);
       }
       return (
         memoryRecipes.find(
@@ -121,7 +128,7 @@ export async function validateAndDeductOrderStock({
     const normName = String(item.name || '').trim().toLowerCase();
     if (item.itemType === 'recipe' || !item.product) {
       if (useDb) {
-        return Recipe.findOne(buildTenantQuery(tenantId, { normalizedName: normName }));
+        return Recipe.findOne(buildTenantQuery(tenantId, { normalizedName: normName }), null, sessionOptions);
       }
       return (
         memoryRecipes.find(
@@ -446,11 +453,11 @@ export async function validateAndDeductOrderStock({
           {
             $inc: { stockQuantity: -totalNeeded },
           },
-          { new: true }
+          { new: true, ...sessionOptions }
         );
 
         if (!updated) {
-          const fresh = await Product.findOne(buildTenantQuery(tenantId, { _id: product._id }));
+          const fresh = await Product.findOne(buildTenantQuery(tenantId, { _id: product._id }), null, sessionOptions);
           const freshAvail = roundStock(fresh?.stockQuantity || 0);
           const unitLabel = normalizeUnit(product.unit || 'piece');
           throw new InsufficientStockError(
@@ -477,7 +484,8 @@ export async function validateAndDeductOrderStock({
         if (exactNewStock <= 0) {
           await Product.updateOne(
             buildTenantQuery(tenantId, { _id: product._id, stockQuantity: { $lte: 0 }, isAvailable: { $ne: false } }),
-            { $set: { isAvailable: false } }
+            { $set: { isAvailable: false } },
+            sessionOptions
           );
         }
 
@@ -510,11 +518,11 @@ export async function validateAndDeductOrderStock({
               stockQuantity: -totalNeeded,
             },
           },
-          { new: true }
+          { new: true, ...sessionOptions }
         );
 
         if (!updated) {
-          const fresh = await Product.findOne(buildTenantQuery(tenantId, { _id: product._id }));
+          const fresh = await Product.findOne(buildTenantQuery(tenantId, { _id: product._id }), null, sessionOptions);
           const freshVar = (fresh?.variants || []).find(
             (v) => String(v.name || '').trim().toLowerCase() === String(variant.name || '').trim().toLowerCase()
           );
@@ -550,6 +558,8 @@ export async function validateAndDeductOrderStock({
         });
       }
     } catch (err) {
+      // Inside a caller's transaction the abort rolls every deduction back; compensating here would duplicate that.
+      if (session) throw err;
       for (const applied of appliedDeductions) {
         await Product.updateOne(buildTenantQuery(tenantId, { _id: applied.productId }), {
           $inc: { stockQuantity: applied.amount },
@@ -650,15 +660,19 @@ export async function validateAndDeductOrderStock({
     };
 
     if (useDb) {
-      await Product.updateOne(buildTenantQuery(tenantId, { _id: mv.productId }), {
-        $push: {
-          stockHistory: {
-            $each: [historyEntry],
-            $slice: -100,
+      await Product.updateOne(
+        buildTenantQuery(tenantId, { _id: mv.productId }),
+        {
+          $push: {
+            stockHistory: {
+              $each: [historyEntry],
+              $slice: -100,
+            },
           },
         },
-      });
-      const tx = await InventoryTransaction.create(txPayload);
+        sessionOptions
+      );
+      const tx = session ? (await InventoryTransaction.create([txPayload], sessionOptions))[0] : await InventoryTransaction.create(txPayload);
       createdTransactions.push(tx);
     } else {
       const memProd = productCache.get(pidStr);
