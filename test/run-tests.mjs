@@ -20,8 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { MongoMemoryReplSet, MongoMemoryServer } from 'mongodb-memory-server';
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010, tenant context 5011, corrections 5012, session security 5013, credential security 5014, integrated security 5015, refund authorization 5016, cancellation failure recovery 5017, cancellation on a standalone database 5018, transactional cancellation 5019, inventory restoration race 5020, order stock reconciliation 5021, order-creation concurrency audit 5022, transactional add-items 5023, add-items on a standalone database 5024, add-items final verification 5025, financial concurrency audit 5026)
-const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012, 5013, 5014, 5015, 5016, 5017, 5018, 5019, 5020, 5021, 5022, 5023, 5024, 5025, 5026];
+// Loopback ports the suites may listen on / call (e2e 5005, multi-tenant 5006, isolation 5007, activity log 5008, activity log roles 5009, auth bypass 5010, tenant context 5011, corrections 5012, session security 5013, credential security 5014, integrated security 5015, refund authorization 5016, cancellation failure recovery 5017, cancellation on a standalone database 5018, transactional cancellation 5019, inventory restoration race 5020, order stock reconciliation 5021, order-creation concurrency audit 5022, transactional add-items 5023, add-items on a standalone database 5024, add-items final verification 5025, financial concurrency audit 5026, transactional order merge 5027, order merge on a standalone database 5028, order merge checkpoint validation 5029)
+const APP_PORTS = [5005, 5006, 5007, 5008, 5009, 5010, 5011, 5012, 5013, 5014, 5015, 5016, 5017, 5018, 5019, 5020, 5021, 5022, 5023, 5024, 5025, 5026, 5027, 5028, 5029];
 
 // Never download a MongoDB binary during a test run; it must be installed beforehand (see test/README.md).
 process.env.MONGOMS_RUNTIME_DOWNLOAD = 'false';
@@ -45,11 +45,14 @@ const SUITES = [
   { name: 'Order-creation stock reconciliation (F-7)', file: 'test/order-stock-reconciliation.test.mjs' },
   { name: 'Transactional add-items (F-8)', file: 'test/add-items-transaction.test.mjs' },
   { name: 'Add-items final verification (post-commit, fallback, interleavings, KOT history)', file: 'test/add-items-verification.test.mjs' },
+  { name: 'Transactional order merge (F-16/F-17)', file: 'test/order-merge-transaction.test.mjs' },
+  { name: 'Order merge checkpoint validation (unknown commit, cache, source protection, financials)', file: 'test/order-merge-verification.test.mjs' },
   // Audit-only (Step 8.4.5B): intentionally reproduces OPEN defects, so it is excluded from the default run and starts only when named.
   { name: 'Order-creation concurrency AUDIT (F-6, intentional reproduction)', file: 'test/order-creation-concurrency-audit.test.mjs', auditOnly: true },
   { name: 'Financial and order-state concurrency AUDIT (B.1A, intentional reproduction)', file: 'test/financial-concurrency-audit.test.mjs', auditOnly: true },
   { name: 'Cancellation without transactions (standalone)', file: 'test/cancellation-standalone.test.mjs', topology: 'standalone' },
   { name: 'Add-items without transactions (standalone)', file: 'test/add-items-standalone.test.mjs', topology: 'standalone' },
+  { name: 'Order merge without transactions (standalone)', file: 'test/order-merge-standalone.test.mjs', topology: 'standalone' },
 ];
 
 const hashTree = (dirName) => {
@@ -106,7 +109,14 @@ const runSuite = async (suite) => {
   const dbPath = path.join(runDir, 'mongo');
   for (const dir of [dataDir, backupDir, dbPath]) fs.mkdirSync(dir, { recursive: true });
 
-  const mongod = await startDatabase(suite, dbPath);
+  let mongod;
+  try {
+    mongod = await startDatabase(suite, dbPath);
+  } catch (err) {
+    // The run folder was created by THIS function (mkdtempSync above), so it is safe to remove it; nothing ever ran in it.
+    if (path.basename(runDir).startsWith('pos-test-') && runDir.startsWith(os.tmpdir())) fs.rmSync(runDir, { recursive: true, force: true });
+    throw err;
+  }
   let pins = String(1000 + (crypto.randomInt(0, 8000)));
   if (pins === '9999' || pins === '1234') pins = '4821';
 
@@ -166,7 +176,7 @@ const main = async () => {
       results.push(await runSuite(suite));
     } catch (err) {
       console.error(`Suite "${suite.name}" could not start: ${err.message}`);
-      results.push({ suite: suite.name, file: suite.file, exitCode: 1, pass: 0, fail: 0, startError: err.message });
+      results.push({ suite: suite.name, file: suite.file, exitCode: 1, pass: 0, fail: 0, startError: err.message, infrastructure: true });
     }
   }
 
@@ -175,17 +185,27 @@ const main = async () => {
   for (const [file, hash] of after) if (before.get(file) !== hash) changed.push(file);
   for (const file of before.keys()) if (!after.has(file)) changed.push(`${file} (deleted)`);
 
+  // A suite is only PASS when it ran, exited 0, executed at least one check and failed none. A suite that never started (database
+  // could not be launched) is an INFRASTRUCTURE failure and one that ran zero checks is NO-CHECKS: both mean the regression is
+  // INCOMPLETE and make the run fail; neither is counted as an assertion failure.
+  for (const r of results) {
+    r.status = r.infrastructure ? 'INFRA' : r.exitCode === 0 && r.fail === 0 && r.pass === 0 ? 'NO-CHECKS' : r.exitCode === 0 && r.fail === 0 ? 'PASS' : 'FAIL';
+  }
+  const count = (st) => results.filter((r) => r.status === st).length;
   console.log('\n================ TEST SUMMARY ================');
   for (const r of results) {
-    console.log(`${r.exitCode === 0 ? 'PASS' : 'FAIL'}  ${r.suite}: ${r.pass} checks passed, ${r.fail} failed (exit ${r.exitCode})${r.startError ? ` - ${r.startError}` : ''}`);
+    console.log(`${r.status.padEnd(9)} ${r.suite}: ${r.pass} checks passed, ${r.fail} failed (exit ${r.exitCode})${r.startError ? ` - ${r.startError}` : ''}`);
   }
   console.log(`${changed.length === 0 ? 'PASS' : 'FAIL'}  Real data/ and backups/ untouched: ${before.size} files hashed, ${changed.length} changed`);
   for (const file of changed) console.log(`      changed: ${file}`);
 
   const totalPass = results.reduce((n, r) => n + r.pass, 0);
   const totalFail = results.reduce((n, r) => n + r.fail, 0);
+  console.log(`SUITES: ${results.length} executed, ${count('PASS')} passed, ${count('FAIL')} failed (assertions or exit code), ${count('INFRA')} infrastructure failures (not started), ${count('NO-CHECKS')} ran no checks`);
   console.log(`TOTAL: ${totalPass} checks passed, ${totalFail} failed`);
-  process.exit(results.every((r) => r.exitCode === 0) && changed.length === 0 ? 0 : 1);
+  const incomplete = count('INFRA') + count('NO-CHECKS') > 0;
+  if (incomplete) console.log('INCOMPLETE REGRESSION: at least one suite did not run or ran no checks; this run is NOT a successful regression.');
+  process.exit(results.every((r) => r.status === 'PASS') && changed.length === 0 ? 0 : 1);
 };
 
 main();

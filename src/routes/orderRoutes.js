@@ -16,6 +16,7 @@ import { canCancelOrders, evaluateRefundLimit, refundLimitLogDetails, refundLimi
 import { cancelOrderInTransaction, CancellationResultUnknownError, CancellationUnavailableError } from '../services/orderCancellationService.js';
 import { tenantStorage } from '../config/tenantDbManager.js';
 import { addItemsInTransaction, AddItemsResultUnknownError, AddItemsUnavailableError } from '../services/orderAddItemsService.js';
+import { mergeOrdersInTransaction, OrderMergeResultUnknownError, OrderMergeUnavailableError } from '../services/orderMergeService.js';
 import {
   validateAndDeductOrderStock,
   restoreOrderStock,
@@ -1679,6 +1680,80 @@ router.patch('/:id/status', authenticateUser, async (req, res, next) => {
   }
 });
 
+/** The existing merge fold (items, movements, KOT history, notes, discount, merge trail, totals), unchanged; runs inside the merge transaction. */
+function applyMergeToTarget(targetOrder, sourceOrders, settings) {
+  for (const src of sourceOrders) {
+    for (const srcItem of src.items || []) {
+      const existing = (targetOrder.items || []).find(
+        (tItem) =>
+          tItem.name.trim().toLowerCase() === srcItem.name.trim().toLowerCase() &&
+          Number(tItem.price) === Number(srcItem.price) &&
+          String(tItem.notes || '').trim() === String(srcItem.notes || '').trim()
+      );
+      if (existing) {
+        existing.quantity = Number(existing.quantity || 0) + Number(srcItem.quantity || 1);
+        existing.total = Number(existing.price) * Number(existing.quantity);
+      } else {
+        targetOrder.items.push(srcItem.toObject ? srcItem.toObject() : { ...srcItem });
+      }
+    }
+
+    targetOrder.deductedMovements = [
+      ...(targetOrder.deductedMovements || []),
+      ...((src.deductedMovements || []).map((m) => (m.toObject ? m.toObject() : { ...m }))),
+    ];
+
+    if (Array.isArray(src.kotRecords) && src.kotRecords.length > 0) {
+      targetOrder.kotRecords = [
+        ...(targetOrder.kotRecords || []),
+        ...src.kotRecords.map((k) => ({
+          kotNumber: k.kotNumber,
+          printedAt: k.printedAt,
+          notes: [k.notes, `From ${src.orderNumber}`].filter(Boolean).join(' | '),
+          addedBy: k.addedBy || 'Cashier',
+          items: k.items || [],
+        })),
+      ];
+    }
+
+    if (src.kitchenNotes) {
+      targetOrder.kitchenNotes = [targetOrder.kitchenNotes, `[${src.orderNumber}] ${src.kitchenNotes}`]
+        .filter(Boolean)
+        .join(' | ');
+    }
+
+    targetOrder.discount = Number(targetOrder.discount || 0) + Number(src.discount || 0);
+    targetOrder.mergedFromOrders = targetOrder.mergedFromOrders || [];
+    targetOrder.mergedFromOrders.push({
+      orderId: String(src._id),
+      orderNumber: src.orderNumber,
+      tableId: src.tableId || null,
+      tableNumber: src.tableNumber || '',
+      total: Number(src.total || 0),
+      mergedAt: new Date(),
+    });
+  }
+  recalculateOrderTotals(targetOrder, settings);
+}
+
+function markSourceMerged(src, targetOrder) {
+  src.paymentStatus = 'CANCELLED';
+  src.orderStatus = 'CANCELLED';
+  src.mergedIntoOrderId = String(targetOrder._id);
+  src.mergedIntoOrderNumber = targetOrder.orderNumber;
+  src.kitchenNotes = [src.kitchenNotes, `Merged into ${targetOrder.orderNumber}`]
+    .filter(Boolean)
+    .join(' | ');
+}
+
+function shouldReleaseMergedSourceTable(src, targetOrder) {
+  return (
+    (!targetOrder.tableId || String(src.tableId || '') !== String(targetOrder.tableId || '')) &&
+    (!targetOrder.tableNumber ||
+      String(src.tableNumber || '').trim().toLowerCase() !== String(targetOrder.tableNumber || '').trim().toLowerCase())
+  );
+}
+
 // POST /api/orders/merge - Consolidate multiple unpaid Dine In orders into one billing order
 router.post('/merge', authenticateUser, async (req, res, next) => {
   try {
@@ -1716,134 +1791,62 @@ router.post('/merge', authenticateUser, async (req, res, next) => {
 
     if (mongoose.connection.readyState === 1) {
       return await tenantStorage.run({ tenantId }, async () => {
-        const targetOrder = await findTenantOrder(targetOrderId, tenantId);
-        if (!targetOrder) {
+        const outcome = await mergeOrdersInTransaction({
+          tenantId,
+          targetOrderId,
+          sourceIds: cleanSourceIds,
+          settings,
+          applyMerge: applyMergeToTarget,
+          markSourceMerged,
+          shouldReleaseTable: shouldReleaseMergedSourceTable,
+        });
+        if (outcome.kind === 'target_not_found') {
           return res.status(404).json({ success: false, error: 'Target order not found.' });
         }
-
-        const sourceOrders = [];
-        for (const sid of cleanSourceIds) {
-          const src = await findTenantOrder(sid, tenantId);
-          if (!src) {
-            return res.status(404).json({ success: false, error: `Source order "${sid}" was not found.` });
-          }
-          if (String(src._id) === String(targetOrder._id)) continue;
-          sourceOrders.push(src);
+        if (outcome.kind === 'source_not_found') {
+          return res.status(404).json({ success: false, error: `Source order "${outcome.sourceId}" was not found.` });
         }
-
-        if (sourceOrders.length === 0) {
+        if (outcome.kind === 'no_sources') {
           return res.status(400).json({ success: false, error: 'At least two distinct orders are required to merge.' });
         }
+        if (outcome.kind === 'ineligible') {
+          return res.status(400).json({ success: false, error: outcome.message });
+        }
 
-        for (const ord of [targetOrder, ...sourceOrders]) {
-          if (ord.paymentStatus === 'PAID' || ['COMPLETED', 'CANCELLED', 'REFUNDED'].includes(ord.orderStatus)) {
-            return res.status(400).json({
-              success: false,
-              error: `Order ${ord.orderNumber} is already ${ord.paymentStatus === 'PAID' ? 'paid' : ord.orderStatus.toLowerCase()} and cannot be merged.`,
+        // The merge is COMMITTED. Everything below is a side effect that never touches the database.
+        const { targetOrder, sourceOrders } = outcome;
+        const tgtPlain = targetOrder.toObject ? targetOrder.toObject() : targetOrder;
+        try {
+          for (const src of sourceOrders) {
+            const srcIdx = memoryOrders.findIndex(
+              (o) => String(o._id) === String(src._id) || o.orderNumber === src.orderNumber
+            );
+            const srcPlain = src.toObject ? src.toObject() : src;
+            if (srcIdx !== -1) memoryOrders[srcIdx] = srcPlain;
+          }
+          const tgtIdx = memoryOrders.findIndex(
+            (o) => String(o._id) === String(targetOrder._id) || o.orderNumber === targetOrder.orderNumber
+          );
+          if (tgtIdx !== -1) memoryOrders[tgtIdx] = tgtPlain;
+          saveOrdersToDisk();
+
+          const mergedPayload = serializeRealtimeOrder(tgtPlain);
+          emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: mergedPayload });
+          for (const src of sourceOrders) {
+            emitToTenant(tenantId, SOCKET_EVENTS.ORDER_CANCELLED, {
+              order: serializeRealtimeOrder(src),
+              mergedIntoOrderNumber: tgtPlain.orderNumber,
             });
           }
-        }
-
-        for (const src of sourceOrders) {
-          for (const srcItem of src.items || []) {
-            const existing = (targetOrder.items || []).find(
-              (tItem) =>
-                tItem.name.trim().toLowerCase() === srcItem.name.trim().toLowerCase() &&
-                Number(tItem.price) === Number(srcItem.price) &&
-                String(tItem.notes || '').trim() === String(srcItem.notes || '').trim()
-            );
-            if (existing) {
-              existing.quantity = Number(existing.quantity || 0) + Number(srcItem.quantity || 1);
-              existing.total = Number(existing.price) * Number(existing.quantity);
-            } else {
-              targetOrder.items.push(srcItem.toObject ? srcItem.toObject() : { ...srcItem });
-            }
-          }
-
-          targetOrder.deductedMovements = [
-            ...(targetOrder.deductedMovements || []),
-            ...((src.deductedMovements || []).map((m) => (m.toObject ? m.toObject() : { ...m }))),
-          ];
-
-          if (Array.isArray(src.kotRecords) && src.kotRecords.length > 0) {
-            targetOrder.kotRecords = [
-              ...(targetOrder.kotRecords || []),
-              ...src.kotRecords.map((k) => ({
-                kotNumber: k.kotNumber,
-                printedAt: k.printedAt,
-                notes: [k.notes, `From ${src.orderNumber}`].filter(Boolean).join(' | '),
-                addedBy: k.addedBy || 'Cashier',
-                items: k.items || [],
-              })),
-            ];
-          }
-
-          if (src.kitchenNotes) {
-            targetOrder.kitchenNotes = [targetOrder.kitchenNotes, `[${src.orderNumber}] ${src.kitchenNotes}`]
-              .filter(Boolean)
-              .join(' | ');
-          }
-
-          targetOrder.discount = Number(targetOrder.discount || 0) + Number(src.discount || 0);
-          targetOrder.mergedFromOrders = targetOrder.mergedFromOrders || [];
-          targetOrder.mergedFromOrders.push({
-            orderId: String(src._id),
-            orderNumber: src.orderNumber,
-            tableId: src.tableId || null,
-            tableNumber: src.tableNumber || '',
-            total: Number(src.total || 0),
-            mergedAt: new Date(),
+          emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
+            tableId: mergedPayload.tableId,
+            name: mergedPayload.tableNumber || '',
+            status: 'Occupied',
           });
+
+        } catch (sideEffectError) {
+          console.warn('[ORDER_MERGE] Post-commit cache/realtime update failed; the merge itself is committed:', sideEffectError.message);
         }
-
-        recalculateOrderTotals(targetOrder, settings);
-        await targetOrder.save();
-
-        for (const src of sourceOrders) {
-          src.paymentStatus = 'CANCELLED';
-          src.orderStatus = 'CANCELLED';
-          src.mergedIntoOrderId = String(targetOrder._id);
-          src.mergedIntoOrderNumber = targetOrder.orderNumber;
-          src.kitchenNotes = [src.kitchenNotes, `Merged into ${targetOrder.orderNumber}`]
-            .filter(Boolean)
-            .join(' | ');
-          await src.save();
-
-          if (
-            (!targetOrder.tableId || String(src.tableId || '') !== String(targetOrder.tableId || '')) &&
-            (!targetOrder.tableNumber ||
-              String(src.tableNumber || '').trim().toLowerCase() !== String(targetOrder.tableNumber || '').trim().toLowerCase())
-          ) {
-            await releaseTableForOrder(src, tenantId);
-          }
-
-          const srcIdx = memoryOrders.findIndex(
-            (o) => String(o._id) === String(src._id) || o.orderNumber === src.orderNumber
-          );
-          const srcPlain = src.toObject ? src.toObject() : src;
-          if (srcIdx !== -1) memoryOrders[srcIdx] = srcPlain;
-        }
-
-        const tgtIdx = memoryOrders.findIndex(
-          (o) => String(o._id) === String(targetOrder._id) || o.orderNumber === targetOrder.orderNumber
-        );
-        const tgtPlain = targetOrder.toObject ? targetOrder.toObject() : targetOrder;
-        if (tgtIdx !== -1) memoryOrders[tgtIdx] = tgtPlain;
-        saveOrdersToDisk();
-
-        const mergedPayload = serializeRealtimeOrder(tgtPlain);
-        emitToTenant(tenantId, SOCKET_EVENTS.ORDER_UPDATED, { order: mergedPayload });
-        for (const src of sourceOrders) {
-          emitToTenant(tenantId, SOCKET_EVENTS.ORDER_CANCELLED, {
-            order: serializeRealtimeOrder(src),
-            mergedIntoOrderNumber: tgtPlain.orderNumber,
-          });
-        }
-        emitToTenant(tenantId, SOCKET_EVENTS.TABLE_STATUS_CHANGED, {
-          tableId: mergedPayload.tableId,
-          name: mergedPayload.tableNumber || '',
-          status: 'Occupied',
-        });
 
         return res.status(200).json({
           success: true,
@@ -1855,6 +1858,9 @@ router.post('/merge', authenticateUser, async (req, res, next) => {
 
     return res.status(503).json({ success: false, error: 'Database connection required to merge orders.' });
   } catch (error) {
+    if (error instanceof OrderMergeUnavailableError || error instanceof OrderMergeResultUnknownError) {
+      return res.status(503).json({ success: false, error: error.message, code: error.code });
+    }
     next(error);
   }
 });
